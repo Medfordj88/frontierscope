@@ -52,6 +52,7 @@ from consult import (
 )
 from drivetrain import compare_bands, SWITCH_KEYS, bit_changes, gear_estimate
 from history import History
+from lab import Discovery
 from references import REFERENCES, URL, gate
 from visuals import COLORS, CSS, Card, LinkLights, Scope, clock
 
@@ -210,7 +211,7 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.6   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.7   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -299,6 +300,8 @@ class Window(QWidget):
         self.build_registers()
         self.build_mode6()
         self.build_transmission()
+        self.lab = Discovery(self)
+        self.tabs.addTab(self.lab, "Discovery")
         layout.addWidget(self.timeline)
         self.foot = label("")
         self.foot.setWordWrap(True)
@@ -311,13 +314,20 @@ class Window(QWidget):
 
     def change_tab(self):
         transmission = self.tabs.currentWidget() == self.trans_page
-        self.timeline.setVisible(transmission or self.tabs.currentIndex() == 0)
+        discovery = self.tabs.currentWidget() == self.lab
+        self.timeline.setVisible(
+            transmission
+            or self.tabs.currentIndex() == 0
+            or (discovery and self.source == REPLAY)
+        )
+        self.lab.refresh()
         self.info.setText(
             "Click a bit to plot it with RPM and speed."
-            if transmission else "Select up to three channels to graph. Hover to inspect values."
+            if transmission
+            else "Select up to three channels to graph. Hover to inspect values."
         )
-        self.connect.setVisible(not transmission)
-        self.mode.setVisible(not transmission)
+        self.connect.setVisible(not transmission and not discovery)
+        self.mode.setVisible(not transmission and not discovery)
         self.draw_transmission()
 
     def page(self, name):
@@ -900,7 +910,11 @@ class Window(QWidget):
         if self.worker is not None:
             return
         path = self.port.currentData()
-        self.usb_test.setEnabled(bool(path) and not self.recording)
+        self.usb_test.setEnabled(
+            bool(path)
+            and not self.recording
+            and not (hasattr(self, "lab") and (self.lab.test or self.lab.server))
+        )
         usb = [p for p, _ in self.inventory or [] if not p.startswith("/dev/rfcomm")]
         if path:
             self.lights.show_state(
@@ -924,7 +938,13 @@ class Window(QWidget):
 
     def check_usb(self):
         path = self.port.currentData()
-        if not path or self.worker or self.recording:
+        if (
+            not path
+            or self.worker
+            or self.recording
+            or self.lab.test
+            or self.lab.server
+        ):
             return
         try:
             with Interface(path, self.module, frontier=self.is_frontier()):
@@ -1027,7 +1047,11 @@ class Window(QWidget):
         self.foot.setText(msg)
 
     def controls(self):
-        busy = self.worker is not None
+        self.lab.refresh()
+        if self.tabs.currentWidget() == self.lab:
+            self.timeline.setVisible(self.source == REPLAY)
+        indoor = bool(self.lab.server or self.lab.test)
+        busy = self.worker is not None or indoor
         playing = self.source == REPLAY
         self.trans_start.setEnabled(not busy and not playing and not self.recording)
         for w in (
@@ -1052,8 +1076,10 @@ class Window(QWidget):
         )
         self.modulebox.setEnabled(not busy and not self.recording and not playing)
         self.trydemo.setEnabled(not busy and not self.recording and self.source != DEMO)
-        self.stop.setEnabled(bool(busy or playing or self.source == DEMO))
-        self.rec.setEnabled(bool(self.rows) and self.source in (LIVE, DEMO))
+        self.stop.setEnabled(bool(self.worker or playing or self.source == DEMO))
+        self.rec.setEnabled(
+            not indoor and bool(self.rows) and self.source in (LIVE, DEMO)
+        )
         self.rec.setText("■   Save session" if self.recording else "●   Record")
         self.slider.setVisible(playing)
         self.play.setVisible(playing)
@@ -1123,6 +1149,11 @@ class Window(QWidget):
         self.hint()
 
     def begin(self, checked=False, job=None):
+        if self.lab.test or self.lab.server:
+            self.foot.setText(
+                "Stop the virtual ECU in Discovery before using a vehicle port."
+            )
+            return
         if self.worker or self.recording:
             return
         if (
@@ -1375,7 +1406,8 @@ class Window(QWidget):
         # The slider rounds to milliseconds, but SQLite holds fractional ms.
         # At the right edge include the final sample even when it rounded down.
         self.pos = (
-            self.duration if ms >= self.slider.maximum()
+            self.duration
+            if ms >= self.slider.maximum()
             else min(ms / 1000, self.duration)
         )
         self.origin = monotonic() - self.pos
@@ -1475,6 +1507,9 @@ class Window(QWidget):
                     "Waiting for serial shutdown. Close again after the port is released."
                 )
                 return
+        if not self.lab.shutdown():
+            event.ignore()
+            return
         self.detector.stop()
         self.timer.stop()
         self.history.save()

@@ -469,6 +469,106 @@ class Desktop(unittest.TestCase):
             if monotonic() - start > 6:
                 self.fail(self.w.foot.text())
 
+    def test_discovery_indoor(self):
+        w = self.w
+        lab = w.lab
+        w.tabs.setCurrentWidget(lab)
+        with patch(
+            "app.Interface", side_effect=AssertionError("Unexpected real port access")
+        ):
+            lab.try_it.click()
+            self.assertFalse(w.find_ecu.isEnabled())
+            self.wait_for(lambda: lab.test is None)
+            self.assertIn("SIMULATED", lab.status.text())
+            self.assertEqual(lab.results.item(0, 0).text(), "13.5")
+            self.assertEqual(lab.results.rowCount(), 1)
+            self.assertIn("Added", lab.log.toPlainText())
+            self.assertEqual(len(w.history.runs()), 0)
+            self.assertLess(w.lights.level, 2)
+            self.assertTrue(w.find_ecu.isEnabled())
+            lab.mode.setCurrentIndex(1)
+            self.assertEqual(lab.results.item(0, 0).text(), "13")
+            lab.reset.click()
+            self.assertEqual(lab.results.rowCount(), 0)
+            self.assertFalse(lab.export.isEnabled())
+
+    def test_discovery_external(self):
+        w = self.w
+        lab = w.lab
+        w.tabs.setCurrentWidget(lab)
+        lab.view.setCurrentIndex(1)
+        lab.serve.click()
+        server = lab.server
+        self.assertFalse(w.find_ecu.isEnabled())
+        self.assertFalse(lab.try_it.isEnabled())
+        self.assertLess(w.lights.level, 2)
+        lab.address.setCurrentText("1F")
+        lab.buttons[0].click()
+        self.assertEqual(server.engine.values[31], 128)
+        lab.serve.click()
+        self.assertIsNone(lab.server)
+        self.assertFalse(server.thread.is_alive())
+        self.assertTrue(lab.try_it.isEnabled())
+
+    def test_discovery_replay(self):
+        w = self.w
+        lab = w.lab
+        for _ in range(2):
+            run = w.history.start(LIVE, ENGINE)
+            for i in range(61):
+                w.history.add(run, i / 20, dict(raw1f=8 if i < 30 else 0, raw13=1))
+            w.history.save()
+        w.refresh_history()
+        w.sessions.selectRow(0)
+        w.load()
+        w.pause()
+        w.tabs.setCurrentWidget(lab)
+        self.assertTrue(w.slider.isVisible())
+        w.slider.setValue(1000)
+        lab.off.click()
+        lab.on.click()
+        self.assertEqual(len(lab.marks), 1)
+        w.slider.setValue(2550)
+        lab.on.click()
+        self.assertEqual(lab.results.item(0, 0).text(), "1F.3")
+        self.assertEqual(lab.results.item(0, 4).text(), "Falls")
+        w.sessions.clearSelection()
+        w.sessions.selectRow(1)
+        w.load()
+        w.pause()
+        w.tabs.setCurrentWidget(lab)
+        w.slider.setValue(1700)
+        lab.on.click()
+        self.assertEqual(len(lab.marks), 2)
+        self.assertIn("different session", lab.note.text())
+        lab.undo.click()
+        self.assertFalse(lab.results.rowCount())
+
+    def test_discovery_uses_live_reader(self):
+        from virtual_ecu import VirtualECU
+
+        w = self.w
+        lab = w.lab
+        with (
+            VirtualECU(lambda _: None) as sim,
+            patch("app.ports", return_value=[(sim.path, "Test")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.tabs.setCurrentWidget(lab)
+            lab.start.click()
+            self.wait_for(lambda: len(w.rows) > 16 and w.source == LIVE)
+            lab.off.click()
+            self.assertEqual(len(lab.marks), 1)
+            sim.set_byte(0x1E, 4)
+            self.wait_for(lambda: len(w.rows) > 45)
+            lab.on.click()
+            self.assertEqual(lab.results.item(0, 0).text(), "1E.2")
+            w.stop.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertEqual(lab.results.rowCount(), 1)
+            self.assertTrue(lab.export.isEnabled())
+
     def test_mode6_offline(self):
         w = self.w
         with patch(
@@ -527,10 +627,20 @@ class Desktop(unittest.TestCase):
         run = w.history.start(LIVE, ENGINE)
         for i in range(30):
             low = i < 15
-            w.history.add(run, i / 10, dict(
-                rpm=850 if low else 2000, mph=0, cool=170, tps=0.48,
-                raw13=0, raw1e=2 if low else 0, raw1f=0, raw21=1
-            ))
+            w.history.add(
+                run,
+                i / 10,
+                dict(
+                    rpm=850 if low else 2000,
+                    mph=0,
+                    cool=170,
+                    tps=0.48,
+                    raw13=0,
+                    raw1e=2 if low else 0,
+                    raw1f=0,
+                    raw21=1,
+                ),
+            )
         w.history.save()
         w.refresh_history()
         w.sessions.selectRow(0)

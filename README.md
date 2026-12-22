@@ -1,6 +1,49 @@
-# FrontierScope 0.6 • Zorin Linux preview
+# FrontierScope 0.7 • Zorin Linux preview
 
-Read-only diagnostics for the 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The new 0.6 stream combinations have been tested on simulated serial ports. They still need verification on the truck.
+Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## Discovery in three minutes
+
+Close the old app and run `bash install.sh` from the extracted folder. Your local sessions are retained. The optional Windows simulator does not use this installer.
+
+1. With no cable connected, open **Discovery → Run indoor test**. FrontierScope creates a private virtual serial pair, initializes ED, reads the 32-byte fixture and requests two different streams. It toggles a synthetic switch twice and separately changes an unrelated bit.
+2. In Signal finder, look for **13.5**. This means hexadecimal byte 13, bit 5, with bit 0 the least significant. This example was deliberately injected. It does not identify anything on the truck.
+3. Change Rank bits to Compare bytes to see the change from 0 to 32. Export CSV saves both rankings and the individual sample windows. The file labels the simulation. Reset marks allows a new test.
+4. Use the selector beside Discovery to open **Virtual ECU**. Look for Stream, Added and Removed in the log. These are the addresses that the reader requested. USB detection and the green connection lamp are independent of this simulator.
+
+### Bring your own client on Linux
+
+Choose **Virtual ECU → Start virtual port**. The path is a temporary Linux pseudo-terminal, for example `/dev/pts/8`. Only the path displayed in the panel is correct for this session. Use native Zorin if the client is outside Docker. Keep physical diagnostic interfaces unplugged for this exercise.
+
+For a quick check, use the following command with the actual virtual path from the panel. Replace the path before running it.
+
+    cd ~/.local/opt/frontierscope
+    venv/bin/python probe.py /dev/pts/8 --samples 100
+
+For mapping with a compatible client, start a display with one gauge. Stop the stream, change one gauge and restart it. Compare ordered lists and added or removed addresses. Change the selected byte with the slider or flip a bit in the simulator. Does the named gauge respond? Reverse the change to check. Several indicators may share an address. A software label is evidence of the client's interpretation. Validate it separately on the truck. **Stop virtual port** closes this temporary endpoint.
+
+### Optional Windows DataScan experiment
+
+The standalone helper uses Python 3 and pyserial. It requires an existing local [com0com](https://com0com.sourceforge.net/) virtual pair. The helper checks the Windows device name before opening it and rejects ordinary FTDI ports. Never select the physical truck port. No driver is installed by FrontierScope.
+
+For an example pair COM8 ↔ COM9, open PowerShell inside the extracted folder and run the following, substituting your virtual endpoint.
+
+    py -3 -m pip install pyserial==3.5
+    py -3 virtual_ecu.py --pair COM8
+
+In your existing diagnostic client, manually choose the other virtual port (COM9 in this example), 9600 baud, engine ED and the late 32-byte ID setting if available. Disable automatic port selection. Keep the USB adapter unplugged. Select a supported read-only display or logging function. Watch the console while changing one display parameter at a time. Enter `13 20` to set bit 5 of register 13 with all its other bits zero. Enter `13 00` to clear it, `reset` to restore synthetic values or `quit` to exit.
+
+Windows and third-party app compatibility remain untested. The helper accepts only local com0com device names it can verify. It implements a subset of the observed ED protocol. Some programs require additional startup commands. A connection failure here says nothing about the real ECU. No ECU commands are forwarded to a vehicle. The simulator supports handshake, D0 identity, 5A selection, F0 streaming and 30 stop. Unknown commands, fault scans and active tests are not simulated. The fixture supplies 24 accepted register heads and three associated low bytes. All sensor readings are synthetic.
+
+### Identify switches with a recording or the truck
+
+- For saved data, choose Recordings → Replay on an engine session recorded with RL4R01A, Switch bytes or Extra bytes. Go to Discovery, pause and scrub with the timeline. Old 0.5 recordings and the bundled RPM replay lack switch bytes.
+- For a live session, park securely. Stop any previous session, reset old marks, select the 14-pin USB port and open Discovery → Signal finder. Choose Switch bytes or Extra bytes, then Start ED capture. To keep the full session, also use Record and Save session. Never interact with the laptop while driving.
+- Pick one event, such as an A/C switch change. Hold it OFF for at least a second and choose Mark OFF. Hold it ON and choose Mark ON. Repeat both states. Undo removes the newest mark. Use the same event throughout. An event name labels your observation and makes no claim that the ECU exposes it.
+- Rank bits compares how often each individual bit is set in OFF and ON windows. Compare bytes uses raw counts instead. Separation is the absolute difference between the two group means. A large value can be caused by correlated loads or other switches. It is not a probability or a confirmed mapping. No candidate is promoted automatically.
+- Each mark uses the preceding half-second of data. It needs at least five readings spanning 240 ms without gaps over 150 ms. Marks must be at least half a second apart and from the same session. The comparison gives each window equal weight, omits missing channels and excludes zero differences. Export CSV before resetting marks or closing the app. Marks themselves are temporary.
+- For torque converter research, review the Transmission tab below. Neither the virtual switch nor an RPM correlation identifies the TCC command or actual lockup.
+
 
 ## RL4R01A transmission
 
