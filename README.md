@@ -1,6 +1,16 @@
-# FrontierScope 0.4 • Linux technical preview
+# FrontierScope 0.5 • Zorin Linux preview
 
-An independent desktop reader for a possible Nissan DDL1 setup on a 2000 Frontier XE KA24DE. The application and serial emulator have been tested together. No physical cable, truck or Nissan control unit has been tested. Engine and automatic transmission are separate experimental profiles. A connector shape, year or successful handshake alone cannot confirm the protocol or channel mapping.
+A read-only diagnostic monitor for the 2000 Nissan Frontier XE KA24DE. This release is based on recordings from one truck using a 14-pin CONSULT cable. The Linux implementation has been exercised against those replies through virtual serial ports. A live Linux session on the truck still needs confirmation.
+
+## Try it indoors
+
+From the extracted directory, run `bash install.sh` for the native app. For the Docker development setup, use `./dev up` and then `./dev gui` on Wayland. Both paths run the offline tests. Close any older copy before upgrading.
+
+1. Choose Recordings → Load truck run. The app imports the recording once and plays it on the monitor. Click Pause or drag the time slider to inspect the two RPM peaks. RPM spans 825–3,175. Road speed stays at zero.
+2. Select Registers to see the 40 individual support checks. The capture column is fixed. The latest check column stays empty until you run a live check. The ECU accepted 24 probes. Some values use multiple registers.
+3. Demo generates synthetic signals. Replay uses stored data. Neither opens the serial port. The top lamps always refer to the physical connection.
+
+The 900 complete RPM and speed frames in truck_run.py reproduce all 7,200 stream bytes. Times are evenly spaced across the observed 9.216 seconds because USB bundles partial frames. The data does not establish a moving speed calibration. The original USB packet captures are excluded.
 
 ## Docker development on Zorin
 
@@ -20,14 +30,14 @@ The first build downloads the base image and dependencies. The frontierscope-dev
 | ./dev shell | Start a temporary shell with Python and Qt installed |
 | ./dev gui | Open the graphical application on local Wayland with no adapter passed through |
 | ./dev live /dev/ttyUSB0 | Open the application with one serial device available. No automatic handshake |
-| ./dev probe /dev/ttyUSB0 | Send the paced, handshake-only engine check, then exit |
+| ./dev probe /dev/ttyUSB0 | Send the Frontier ED handshake only, then exit |
 | ./dev down | Remove the persistent development container and keep the files |
 
 GUI and USB commands use separate containers. Run them on the computer that has the display or USB device. Use a normal local Wayland terminal with the standard Linux Docker Engine. Remote daemons, Docker Desktop VMs and rootless UID remapping may require a different setup. The base service gets neither a display socket nor the adapter. The GUI shares one Wayland socket. The two hardware commands add the selected character device and its numeric group. A /dev/serial/by-id link is accepted. Relaunch after unplugging or changing the adapter.
 
 The development app stores its recordings and settings in ~/.local/share/frontierscope-dev/frontierscope by default. Save CSV and log exports under /data in the GUI to keep them under ~/.local/share/frontierscope-dev on the host. A custom XDG_DATA_HOME moves that parent directory. The offline container lacks a desktop file manager and browser. Open exported files and online manual links on the host. The native installation keeps its own data.
 
-Read the first connection instructions before using hardware. Close other serial applications before a probe. Running ./dev probe sends a diagnostic request immediately. It accepts --address ED or EF and --timing paced, burst or sync. The GUI and probe can run without the persistent service.
+Read the first connection instructions before using hardware. Close other serial applications before a probe. Running ./dev probe sends a diagnostic request immediately. Its default is ED. Other options are shown in ./dev help. The GUI and probe can run without the persistent service.
 
 ## Native installation on Zorin OS
 
@@ -51,47 +61,36 @@ The three lamps in the top bar follow the serial connection independently of dem
 - Yellow means a candidate USB serial device is visible or a serial port is selected or open. Choose the correct port and click Check USB. “USB port OK” means the port opened and closed at 9600 baud without sending a vehicle request. This checks host access only. Other USB serial devices can also show up.
 - Green means the selected control module returned the expected DDL1 handshake. It lasts during the active session and clears on stop, timeout, error or completion of a one-shot scan. Demo and replay cannot light green.
 
-To update from 0.1, 0.2 or 0.3, close the older app and run the installer from the newly extracted folder. It reuses the existing data directory.
+To update from an earlier version, close the older app and run the installer from the newly extracted folder. It reuses the existing data directory.
 
-## Engine timing in 0.4
+## First connection with the truck
 
-The GUI and probe now default to Paced. Open Serial log → Engine timing to change this before a connection. The low-level Interface.initialize API retains burst as its default for older scripts. Pass timing="paced" there to use the new behavior.
+1. Park, apply the parking brake, turn the ignition off and plug in the matching 14-pin DDL1 interface. Select the port that appears with the cable. Close other serial applications. Turn the key on with the engine off. Never operate the laptop while driving.
+2. Select Engine → ID ED → Find ECU. The serial log should show an ED acknowledgement of 12. The D0 read should return 32 payload bytes with suffix 4S021 for the captured ECU. The displayed 23710 prefix is inferred. The app closes the port after identification.
+3. Choose RPM + speed → Connect. Both readings should be zero with a stationary truck and engine off. Stop and save the serial log. If identification failed after a successful handshake, RPM only skips identification. Use the Registers tab separately to compare support.
+4. All channels tries the generic engine conversions. Switch bytes shows four raw registers along with RPM. Label and scaling checks are still needed, especially for any switch or solenoid meaning. Dashes mean no value. The optional Transmission profile is for other Nissan setups with a separate EA controller. EA did not respond here. No gear, converter slip or ATF temperature is inferred for this RL4R01A.
+5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No active tests, fault clearing, airbag requests, ECU programming or tire-size changes are implemented.
 
-- Paced sends FF, waits 280 ms, sends FF, waits 70 ms, then sends the address. It gives each address one 1.30 second reply window.
-- Sync + paced first sends the DDL1 stop-stream request 30 and accepts CF or one second of silence. It waits 100 ms after CF. Use this only with a confirmed DDL1 interface and no active diagnostic sessions or active tests. A stop can interrupt another session.
-- Burst (0.3) sends all three bytes together and tries each address up to twice with a 0.55 second window per attempt. Transmission keeps this mode.
+### Terminal checks
 
-These are host timings. USB buffering may change the actual spacing. Comparing modes also changes the reply window and retry count. Success alone cannot prove which change helped.
-
-The extracted release includes [inspection findings and optional Windows package retrieval](tools/INSPECTION.md). The helper is separate from app installation. FrontierScope does not need any of the Windows programs.
-
-## Finding the engine controller
-
-With the correct cable selected, Engine → Auto ID → Find ECU checks the two documented engine candidates. It tries FF FF EF (expects 10), then FF FF ED (expects 12) only on silence. A valid reply ends discovery immediately. Wrong bytes, including echoes, stop the check and appear in Serial log. This is a limited search. It does not sweep unrelated modules. ED is documented on another US Nissan and remains unverified on your Frontier. Select ID EF or ID ED to isolate either address. The Transmission profile only tries EA and skips the engine part-number query.
-
-After an engine handshake, Find ECU attempts a read-only D0 identification request. Serial log → Part number format defaults to Auto and accepts both standard 22-byte and late 32-byte responses. The Late / Z32 setting requires 32 bytes. This implements the reported longer response format, with no claim of full Nissan DataScan equivalence. A readable final five-character suffix is shown with the conventional engine prefix. Verify against the actual label. The log keeps the raw bytes.
-
-Find ECU is a one-shot check. Yellow after it closes the serial port is expected. Read the result above the trace and use Copy log to share it. Connect and Read stored codes use the same address selection independently, without requesting a part number. Even if D0 fails, try RPM only if the initial handshake succeeded.
-
-### Terminal alternative after installation
-
-Close the app and any other serial tools before running the following with your actual port and ignition on, engine off.
+From the native installation directory, run only the check you need. Substitute the actual port. The first checks only the handshake. The second reads identification and 100 stream frames. The third checks individual registers.
 
     cd ~/.local/opt/frontierscope
-    venv/bin/python probe.py /dev/ttyUSB0 --timing paced --handshake-only
+    venv/bin/python probe.py /dev/ttyUSB0 --handshake-only
+    venv/bin/python probe.py /dev/ttyUSB0 --samples 100
+    venv/bin/python probe.py /dev/ttyUSB0 --survey
 
-Omit --handshake-only to also request the part number. Timing options are paced, sync and burst.
+No option beyond the port gives a handshake and ID. Exit status 0 means the selected check finished, 1 indicates a transport failure and 2 indicates identification failed after the handshake or a CLI usage error.
 
-For a single address and no part-number query, add `--address ED --handshake-only`. The terminal check returns 0 for success, 1 for a connection or transport error and 2 for a successful handshake followed by an unsupported or malformed identification response.
+### How the Frontier profile works
 
-## First connection
+- The GUI and probe default to ED at 9600 8N1. The app requests DTR and RTS low before opening the port. It sends FF, FF, ED with two 310 ms host gaps. It tolerates up to two zero bytes during initialization, then expects 12 within a 4.35 s window. Both padded and bare replies were observed. USB timing may vary.
+- The automatic D0 reader accepts 22- or 32-byte identification payloads. Late / Z32 requires 32. For each register the reader waits for A5 after 5A, then sends the register and checks the echo or FE rejection. The captured RPM + speed request selects 00 01 0B twice. Both copies must agree. Stop drains remaining frames before accepting CF.
+- Serial log → Engine timing retains Paced (280 and 70 ms), Sync + paced (initial stop) and Burst for other hardware. These legacy engine profiles allow EF or ED. For Python use `Interface(port, ENGINE, frontier=True)` for the new behavior. Existing scripts without the flag keep legacy defaults.
 
-1. Open the app with no cable to explore Demo. Switch the module, change a gauge with its dropdown, and click channel rows to remove or add up to three traces. Each line scales independently. The bars are display ranges, not limits. Use the cursor to read numeric values.
-2. Confirm the vehicle's diagnostic socket and your adapter model. Use only a matching Nissan DDL1 serial interface with clock and electrical conversion. A bare USB serial adapter, generic ELM327 or J2534 dongle is not supported. Do not force connectors or improvise wiring. The 2000.5 manual describes CONSULT-II and GST connections. Check your production version before assuming a 14-pin lead fits.
-3. Park securely, set the parking brake and connect with ignition off. Turn ignition on with engine off. Close any other application using the cable. Click Refresh and select the port that appeared with the adapter. The app does not send anything on launch or Refresh.
-4. Select Engine, Auto ID, Find ECU. If a handshake succeeds, choose RPM only and Connect. Look for LIVE and 0 rpm with the engine off. A dash means no data. Stop and save the Serial log. Repeat with All channels if the first check succeeds. Compare plausible readings with independent instruments before relying on the profile. If using a running engine, work outdoors away from enclosed spaces. Never operate the laptop while driving.
-5. Stop before switching modules. Try Transmission separately if equipped. RPM only for this module refers to the engine speed reported by the TCM. The raw TCC solenoid command cannot tell you actual clutch slip or prove engagement. ATF sensor volts are not a temperature. Gear is a generic register conversion. This version does not measure turbine speed.
-6. Fault codes reads one D1 response from the selected module. It preserves the bytes, with tentative legacy pair formatting for the engine. It cannot retrieve all OBD-II P-codes, clear codes, perform active tests, program modules or run CONSULT-II/III Plus. Do not interpret a failed read as a clean scan.
+## OBD-II offline decoder
+
+Paste headerless non-CAN Mode 06 responses into the OBD-II tab, one per line. A synthetic example is `46 01 01 00 10 00 20`. The displayed catalyst value is 16 against a maximum of 32. Comparisons use raw unsigned counts with the TID and full CID matched against the 2000 KA table. Unknown IDs, support bitmaps and malformed lines receive no diagnosis. This cannot determine readiness or overall vehicle health. There is no live ELM327 connection in this version. The top-bar serial controls are for DDL1 only.
 
 ## Troubleshooting
 
@@ -111,7 +110,7 @@ No handshake? Save the Serial log with the module, cable model and ignition stat
 
 Record starts with the displayed sample. Save session commits it locally. Demo and DDL1 are labeled separately. Recordings lets you add notes, export a CSV with units, compare two sessions from the same module, or replay and scrub a drive. The comparison uses all samples equally, including stops. The plot only shows the most recent window. Pausing a replay holds the displayed sample.
 
-Reference compares one live or replayed DDL1 engine sample to selected values from the 2000.5 KA24DE manual, EC 116–117. Verify the manual edition and operating conditions first. The app requires reported zero road speed and, for warm checks, coolant above 158 °F. Screening windows of 450–1,100 rpm for idle and ±100 rpm at the other test speeds are software filters, not Nissan tolerances. Approximate values get no pass/fail label. Timing and sensor conversions depend on the controller. A highlighted value calls for verification.
+Reference compares one live or replayed DDL1 engine sample to selected values from the 2000 KA24DE manual, EC 85–86. Verify the manual edition and operating conditions first. The app requires reported zero road speed and, for warm checks, coolant above 158 °F. Screening windows of 450–1,100 rpm for idle and ±100 rpm at the other test speeds are software filters, not Nissan tolerances. Approximate values get no pass/fail label. Timing and sensor conversions depend on the controller. A highlighted value calls for verification.
 
 Data stays under ~/.local/share/frontierscope or the equivalent XDG data directory. Close the app before copying that folder for backup. To uninstall, remove ~/.local/opt/frontierscope and ~/.local/share/applications/frontierscope.desktop. Your recordings remain.
 
@@ -121,9 +120,10 @@ The read-only transport uses 9600 8N1 and checks initialization, command echoes 
 
 - [CONSULT protocol, issue 7](https://clara.nz/docs/cars/Nissan/Consult%20%28Diagnostics%20Interface%29/Consult-Protocol-specification-issue-7.pdf)
 - [Generic ECU and A/T register tables, version 2](https://www.plmsdevelopments.com/images_ms/Generic_Nissan_ECU_Sensor_or_Data_register_table_Ver_2.pdf)
-- [Frontier 2000.5 engine controls](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.5%2Fec.pdf#page=116)
-- [Frontier 2000.5 general information](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.5%2Fgi.pdf#page=39)
-
+- [Frontier 2000 KA engine controls, EC 85–86](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=85)
+- [Frontier Mode 06 TID/CID table, EC 45](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=45)
+- [SAE J1979, section 5.6, legacy Mode 06 responses](https://www.pgmfi.org/files/sae_obdii_j1979_200204.pdf)
+- [Optional Windows software inspection notes](tools/INSPECTION.md)
 - [ECUTalk change 115, ED fallback](https://ecutalk.com.au/versionhistory.aspx)
 - [1999 Maxima DDL1 register notes, ED and extended ID](https://pccar.ru/attachment.php?attachmentid=19893&d=1294851871)
 - [Nissan DataScan I settings, pages 4–5](https://nisscan.com/NDSI/download/Nissan_Datascan_User_Manual_1.0.pdf#page=5)

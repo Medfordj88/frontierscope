@@ -31,8 +31,23 @@ ENGINE = "Engine"
 AUTO = "Transmission"
 # Engine IDs documented by ECUTalk. Never treat a TCM reply as engine data.
 ADDRESSES = {ENGINE: (0xEF, 0xED), AUTO: (0xEA,)}
-TIMINGS = {"Paced": "paced", "Sync + paced": "sync", "Burst (0.3)": "burst"}
+TIMINGS = {
+    "Frontier (310 ms)": "frontier",
+    "Paced": "paced",
+    "Sync + paced": "sync",
+    "Burst (0.3)": "burst",
+}
 FORMATS = {"Auto": None, "Standard": 22, "Late / Z32": 32}
+
+# Fixed read probes in DataScan order. Some are just one byte of a larger value.
+SURVEY = bytes.fromhex(
+    "00 04 06 08 09 0A 0B 0C 0D 0F 11 12 14 16 17 1A 1B 1C 1D 22 "
+    "35 36 28 33 0E 2A 10 24 26 18 25 2F 29 3A 2D 38 13 1E 1F 21"
+)
+ROAD = "RPM + speed"
+SWITCHES = "Switch bytes"
+# A second copy of each group is requested in the observed six-byte stream.
+ROAD_REGS = (0, 1, 11) * 2
 
 PROFILES = {
     ENGINE: {
@@ -45,6 +60,10 @@ PROFILES = {
         "o2": Channel("Oxygen sensor", "V", (9,), 0.01, 0, 0, 1.2, 2),
         "inj": Channel("Injection time", "ms", (20, 21), 0.01, 0, 0, 20, 2),
         "timing": Channel("Ignition timing", "° BTDC", (22,), -1, 110, -10, 60),
+        **{
+            f"raw{r:02x}": Channel(f"Register {r:02X}", "raw", (r,), 1, 0, 0, 255)
+            for r in (0x13, 0x1E, 0x1F, 0x21)
+        },
         "aac": Channel("Idle valve", "%", (23,), 0.5, 0, 0, 100, 1),
     },
     AUTO: {
@@ -98,13 +117,20 @@ def describe_id(payload, layout="Auto"):
 
 
 class Interface:
-    def __init__(self, port, module, trace=lambda s: None):
+    def __init__(self, port, module, trace=lambda s: None, *, frontier=False):
         self.module = module
         self.address = None
         self.trace = trace
         self.io = serial.Serial(
-            port, 9600, timeout=0.08, write_timeout=0.5, exclusive=True
+            None, 9600, timeout=0.08, write_timeout=0.5, exclusive=True
         )
+        self.frontier = frontier
+        if frontier:
+            if module != ENGINE:
+                raise ValueError("Frontier mode requires the engine ECM")
+            self.io.dtr = self.io.rts = False
+        self.io.port = port
+        self.io.open()
         self.streaming = False
 
     def __enter__(self):
@@ -164,17 +190,33 @@ class Interface:
             return
         # Inter-byte spacing is independent of the reply timeout. Timestamps
         # measure host requests. USB buffering can change timing on the wire.
-        for gap in (0.280, 0.070):
+        for gap in (0.310, 0.310) if timing == "frontier" else (0.280, 0.070):
             self._send(b"\xff")
             sleep(gap)
+            if timing == "frontier":
+                # Do not allow a stale acknowledgement before the address.
+                while self.io.in_waiting:
+                    self._padding(self._read(1, monotonic() + 0.12))
             if cancel():
                 raise Cancelled("Cancelled")
         self._send(bytes([addr]))
 
-    def initialize(self, address=None, cancel=lambda: False, *, timing="burst"):
+    def _padding(self, data):
+        if data != b"\x00" or self.padding >= 2:
+            raise ProtocolError(f"Unexpected initialization byte {data[0]:02X}")
+        self.padding += 1
+
+    def initialize(self, address=None, cancel=lambda: False, *, timing=None):
         """Restrict requests to known addresses and stop at the first inverse."""
         self.address = None
-        choices = ADDRESSES[self.module]
+        timing = timing or ("frontier" if self.frontier else "burst")
+        if self.frontier != (timing == "frontier"):
+            raise ValueError(
+                "Select frontier=True when opening the port for Frontier timing"
+            )
+        choices = (0xED,) if self.frontier else ADDRESSES[self.module]
+        if self.frontier:
+            self.trace("Frontier • ED only • DTR and RTS off • 310 ms spacing")
         if address is not None:
             if address not in choices:
                 raise ValueError("Unsupported module address")
@@ -188,6 +230,8 @@ class Interface:
                 raise Cancelled("Cancelled")
             self._sync(cancel)
         tries, window = (2, 0.55) if timing == "burst" else (1, 1.30)
+        if self.frontier:
+            window = 4.35
         self.trace(f"Handshake • {timing} • {window:g} s response window")
         for addr in choices:
             for attempt in range(1, tries + 1):
@@ -197,6 +241,7 @@ class Interface:
                     f"{self.module} • ID {addr:02X} • try {attempt}/{tries} • expect {addr ^ 255:02X}"
                 )
                 self.io.reset_input_buffer()
+                self.padding = 0
                 self._hello(addr, timing, cancel)
                 deadline = monotonic() + window
                 while monotonic() < deadline:
@@ -206,6 +251,9 @@ class Interface:
                     if not data:
                         continue
                     self.trace("RX   " + data.hex().upper())
+                    if self.frontier and data == b"\x00":
+                        self._padding(data)
+                        continue
                     if data[0] != (addr ^ 255):
                         raise ProtocolError(
                             f"ID {addr:02X} • unexpected reply {data[0]:02X}, expected {addr ^ 255:02X}"
@@ -222,7 +270,7 @@ class Interface:
         )
 
     def identify(self, layout="Auto"):
-        """Optional engine-only D0 read. Monitoring never depends on D0."""
+        """Read the engine ID without starting a sensor monitor."""
         if (
             self.module != ENGINE
             or self.address not in ADDRESSES[ENGINE]
@@ -274,22 +322,70 @@ class Interface:
         self.stop()
         return data
 
-    def monitor(self, basic=False):
+    def _register(self, reg, first=True):
+        if self.frontier:
+            self._send(b"\x5a")
+            ack = self._read(1, monotonic() + 0.55)[0]
+            if ack != 0xA5:
+                raise ProtocolError(
+                    f"Expected A5 before register {reg:02X}, got {ack:02X}"
+                )
+            self._send(bytes([reg]))
+            value = self._read(1, monotonic() + 0.55)[0]
+        else:
+            self._send(bytes([0x5A, reg]))
+            ack, value = self._read(2, monotonic() + 0.55)
+            if ack not in ((0xA5,) if first else (0xA5, 0x5A)):
+                raise ProtocolError(f"Invalid register response {ack:02X}")
+        if value == 0xFE:
+            self.trace(f"Unsupported register {reg:02X}")
+            return False
+        if value != reg:
+            raise ProtocolError(f"Invalid register echo {value:02X}")
+        return True
+
+    def survey(self, cancel=lambda: False):
+        """Repeat only the 40 read checks. Do not send active-test requests."""
+        if not self.frontier or self.address != 0xED or self.streaming:
+            raise ProtocolError("Register check requires an idle Frontier connection")
+        for reg in SURVEY:
+            if cancel():
+                raise Cancelled("Cancelled")
+            supported = self._register(reg)
+            self.stop()
+            self.trace(
+                f"Register {reg:02X} • {'accepted' if supported else 'unsupported'}"
+            )
+            yield reg, supported
+
+    def monitor(self, basic=False, *, mode=None, cancel=lambda: False):
+        if self.address is None or self.streaming:
+            raise ProtocolError("Monitor requires an idle, connected module")
         channels = PROFILES[self.module]
-        keys = list(channels)[:1] if basic else list(channels)
+        if mode in (ROAD, SWITCHES) and self.module != ENGINE:
+            raise ValueError("Engine mode only")
+        if mode == ROAD:
+            keys = ["rpm", "mph"]
+        elif mode == SWITCHES:
+            keys = ["rpm"] + [k for k in channels if k.startswith("raw")]
+        else:
+            keys = (
+                list(channels)[:1]
+                if basic
+                else [k for k in channels if not k.startswith("raw")]
+            )
+        self.duplicate = self.frontier and mode == ROAD
+        requested = (
+            ROAD_REGS if self.duplicate else [r for k in keys for r in channels[k].regs]
+        )
         self.regs = []
-        for k in keys:
-            for reg in channels[k].regs:
-                self._send(bytes([0x5A, reg]))
-                ack, value = self._read(2, monotonic() + 0.55)
-                if ack not in ((0xA5, 0x5A) if self.regs else (0xA5,)):
-                    raise ProtocolError(f"Invalid register response {ack:02X}")
-                if value == 0xFE:
-                    self.trace(f"Unsupported register {reg:02X}")
-                    continue
-                if value != reg:
-                    raise ProtocolError(f"Invalid register echo {value:02X}")
+        for reg in requested:
+            if cancel():
+                raise Cancelled("Cancelled")
+            if self._register(reg, not self.regs):
                 self.regs.append(reg)
+            elif self.duplicate:
+                raise ProtocolError("RPM + speed unavailable. Try RPM only.")
         self.accepted = {
             k: channels[k] for k in keys if set(channels[k].regs) <= set(self.regs)
         }
@@ -298,7 +394,10 @@ class Interface:
         self._start()
 
     def sample(self):
-        raw = dict(zip(self.regs, self._frame(len(self.regs))))
+        payload = self._frame(len(self.regs))
+        if self.duplicate and payload[:3] != payload[3:]:
+            raise ProtocolError("Inconsistent duplicate RPM / speed frame")
+        raw = dict(zip(self.regs, payload))
         return {k: ch.decode(raw) for k, ch in self.accepted.items()}
 
 
@@ -341,4 +440,4 @@ def demo(module, t):
         "line": 32 + throttle * 0.65,
         "shift": {2: 2, 3: 0, 4: 1}[gear],
     }
-    return {k: round(d[k], 4) for k in PROFILES[module]}
+    return {k: round(d[k], 4) for k in PROFILES[module] if k in d}

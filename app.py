@@ -28,12 +28,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import mode6
+import truck_run
 from consult import (
     ADDRESSES,
     AUTO,
     ENGINE,
     FORMATS,
     PROFILES,
+    ROAD,
+    SURVEY,
+    SWITCHES,
     TIMINGS,
     Cancelled,
     Interface,
@@ -109,6 +114,7 @@ def fill(w, rows):
 class Reader(QThread):
     opened = Signal()
     responding = Signal(int)
+    register = Signal(int, bool)
     found = Signal(str)
     batch = Signal(list, list)
     report = Signal(str)
@@ -137,7 +143,9 @@ class Reader(QThread):
 
         trace(f"{self.port}   {self.module}   {self.job}   9600 8N1")
         try:
-            with Interface(self.port, self.module, trace) as device:
+            with Interface(
+                self.port, self.module, trace, frontier=self.timing == "frontier"
+            ) as device:
                 self.opened.emit()
                 addr = device.initialize(
                     self.address, self.isInterruptionRequested, timing=self.timing
@@ -154,13 +162,24 @@ class Reader(QThread):
                             trace(f"Identification unavailable • {exc}")
                             status += "  /  ID read failed • try RPM only"
                     self.found.emit(status)
+                elif self.job == "survey":
+                    self.found.emit(device.identify(self.layout))
+                    for reg, ok in device.survey(self.isInterruptionRequested):
+                        self.register.emit(reg, ok)
+                        flush()
                 elif self.job == "codes":
                     payload = device.codes()
                     self.report.emit(
                         f"{self.module}   /   D1   /   {datetime.now():%Y-%m-%d %H:%M:%S}\n\nPayload   {payload.hex(' ').upper()}\n\n{describe(self.module, payload)}"
                     )
                 else:
-                    device.monitor(self.job == "RPM only")
+                    if device.frontier and self.job != "RPM only":
+                        self.found.emit(device.identify(self.layout))
+                    device.monitor(
+                        self.job == "RPM only",
+                        mode=self.job,
+                        cancel=self.isInterruptionRequested,
+                    )
                     last = 0
                     while not self.isInterruptionRequested():
                         d = device.sample()
@@ -187,7 +206,7 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.4   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.5   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -223,7 +242,7 @@ class Window(QWidget):
         self.modulebox.currentTextChanged.connect(self.switch)
         self.address = QComboBox()
         self.address.setToolTip(
-            "Auto tries EF, then ED on silence. Transmission uses EA only."
+            "Frontier uses ED. Other timing modes also offer EF. Transmission is a legacy profile for separate EA controllers."
         )
         self.update_addresses()
         self.find_ecu = button("Find ECU", lambda: self.begin(job="find"))
@@ -243,7 +262,7 @@ class Window(QWidget):
         self.detector = QTimer(self)
         self.detector.timeout.connect(self.scan)
         self.detector.start(750)
-        self.mode = combo(["All channels", "RPM only"])
+        self.mode = combo([ROAD, "RPM only", "All channels", SWITCHES])
         self.connect = button("Connect", self.begin, "primary")
         layout.addLayout(
             line(
@@ -265,6 +284,8 @@ class Window(QWidget):
         self.build_history()
         self.build_trace()
         self.build_reference()
+        self.build_registers()
+        self.build_mode6()
         self.foot = label("")
         self.foot.setWordWrap(True)
         layout.addWidget(self.foot)
@@ -347,6 +368,7 @@ class Window(QWidget):
             line(
                 label("Session history", "title"),
                 None,
+                button("Load truck run", self.truck_replay),
                 button("Add note", self.note),
                 button("Compare two", self.compare),
                 button("Export CSV", self.export),
@@ -387,11 +409,13 @@ class Window(QWidget):
         )
         self.timing = combo(list(TIMINGS))
         self.timing.setToolTip(
-            "Engine only. Paced waits 280 ms and 70 ms. Sync also sends a stream stop first. Burst uses v0.3 timing."
+            "Frontier uses ED with two 310 ms gaps and DTR/RTS off. Paced waits 280 ms and 70 ms. Sync also sends a stream stop first. Burst uses v0.3 timing."
         )
+        self.timing.currentTextChanged.connect(self.update_addresses)
+        self.update_addresses()
         self.id_layout = combo(list(FORMATS))
         self.id_layout.setToolTip(
-            "Find ECU only. Auto accepts 22-byte and 32-byte engine IDs. This setting does not change the handshake."
+            "Find ECU, register check and Frontier monitoring. Auto accepts 22-byte and 32-byte engine IDs. This setting does not change the handshake."
         )
         self.id_result = label(
             "Choose a port, then Find ECU to check the selected address."
@@ -415,23 +439,154 @@ class Window(QWidget):
         l.addWidget(self.trace)
         l.addWidget(
             label(
-                "Auto tries EF then ED for Engine. Find ECU closes the port after the check. Use Connect for live readings."
+                "Frontier uses ED only. Find ECU returns to yellow after closing the port. Connect streams live data."
             )
         )
+
+    def build_mode6(self):
+        layout = self.page("OBD-II")
+        layout.addLayout(
+            line(
+                label("Mode 06   /   Offline decoder", "title"),
+                None,
+                label("2000 KA   •   EC 45"),
+            )
+        )
+        note = label(
+            "Paste one non-CAN result per line with headers off. The decoder uses raw counts. "
+            "It does not connect to an adapter or check monitor readiness. The top controls are for the 14-pin cable."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.obd_text = QPlainTextEdit()
+        self.obd_text.setMaximumHeight(100)
+        self.obd_text.setPlaceholderText("Example only    46 01 01 00 10 00 20")
+        layout.addWidget(self.obd_text)
+        self.obd_results = table(
+            ["Line", "TID", "CID", "KA monitor", "Value", "Limit", "Comparison"]
+        )
+        layout.addWidget(self.obd_results, 1)
+        self.obd_text.textChanged.connect(self.decode_obd)
+        layout.addLayout(
+            line(
+                label("A comparison applies to the reported test only."),
+                None,
+                button("Clear input", self.obd_text.clear),
+            )
+        )
+
+    def decode_obd(self):
+        fill(self.obd_results, list(mode6.decode(self.obd_text.toPlainText())))
+
+    def build_registers(self):
+        layout = self.page("Registers")
+        self.survey_button = button(
+            "Check 40 registers", lambda: self.begin(job="survey"), "primary"
+        )
+        self.survey_status = label("No live check yet")
+        layout.addLayout(
+            line(
+                label("ED   /   Read support", "title"),
+                None,
+                self.survey_status,
+                self.survey_button,
+            )
+        )
+        note = label(
+            "The truck capture accepted 24 of 40 register probes. An accepted byte can be part of a larger value. Labels are provisional. The check does not run active tests."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.registers = table(
+            ["Hex", "Truck capture", "Latest check", "Generic mapping"]
+        )
+        layout.addWidget(self.registers)
+        self.reset_survey()
+
+    def reset_survey(self):
+        self.checked_regs = {}
+        labels = {
+            c.regs[0]: c.label for c in PROFILES[ENGINE].values() if c.unit != "raw"
+        }
+        labels.update(
+            {
+                0x11: "Intake air temperature",
+                0x1A: "A/F alpha",
+                0x1C: "A/F self-learning",
+                0x13: "Switch inputs",
+                0x1E: "Control bits",
+                0x1F: "Control bits",
+                0x21: "Monitor bits",
+            }
+        )
+        fill(
+            self.registers,
+            [
+                [
+                    f"{r:02X}",
+                    "Accepted" if r in truck_run.ACCEPTED else "Unsupported",
+                    "—",
+                    labels.get(r, "Unmapped"),
+                ]
+                for r in SURVEY
+            ],
+        )
+
+    def register_result(self, reg, ok):
+        self.checked_regs[reg] = ok
+        cell = self.registers.item(SURVEY.index(reg), 2)
+        cell.setText("Accepted" if ok else "Unsupported")
+        cell.setForeground(QColor(COLORS[0] if ok else COLORS[2]))
+        self.survey_status.setText(
+            f"{len(self.checked_regs)} / 40 checked   •   {sum(self.checked_regs.values())} accepted"
+        )
+
+    def truck_replay(self):
+        if self.worker or self.recording:
+            self.foot.setText("Stop monitoring or save the current recording first.")
+            return
+        source = "Capture 4S021"
+        try:
+            self.refresh_history()
+            if not any(row[2] == source for row in self.index):
+                run = self.history.start(source, ENGINE)
+                with self.history.db:
+                    for t, d in truck_run.samples():
+                        self.history.add(run, t, d)
+                    self.history.note(
+                        run, "Stationary RPM sweep • inferred timing • 900 frames"
+                    )
+                self.refresh_history()
+            self.sessions.clearSelection()
+            self.sessions.selectRow(
+                next(i for i, row in enumerate(self.index) if row[2] == source)
+            )
+            self.load()
+        except sqlite3.Error as exc:
+            self.storage_error(exc)
+
+    def road_view(self):
+        self.plot.keys = ["rpm", "mph"]
+        self.colors()
+        for card, key in zip(self.cards, self.plot.keys):
+            card.configure(self.profile, key)
+        for card in self.cards[2:]:
+            card.hide()
+        self.render()
 
     def build_reference(self):
         l = self.page("Reference")
         self.condition = combo(list(REFERENCES))
         l.addLayout(
             line(
-                label("KA24DE   /   2000.5 reference", "title"),
+                label("KA24DE   /   2000 KA reference", "title"),
                 None,
                 self.condition,
                 button("Check sample", self.check_sample, "primary"),
             )
         )
         note = label(
-            "Confirm that the 2000.5 manual applies to your truck. Warm tests assume neutral, no load and A/C off. The app cannot verify those conditions. Match them before comparing a live or recorded sample."
+            "Early 2000 KA24DE manual. Warm tests assume neutral, no load and A/C off. The app cannot verify those conditions. Match them before comparing a live or recorded sample."
         )
         note.setWordWrap(True)
         l.addWidget(note)
@@ -443,7 +598,7 @@ class Window(QWidget):
         l.addLayout(
             line(
                 label(
-                    "EC 116–117   /   Values are diagnostic guides. An exception alone does not establish a fault."
+                    "EC 85–86   /   Values are diagnostic guides. An exception alone does not establish a fault."
                 ),
                 None,
                 button("Online manual", lambda: QDesktopServices.openUrl(QUrl(URL))),
@@ -569,7 +724,7 @@ class Window(QWidget):
         if not path or self.worker or self.recording:
             return
         try:
-            with Interface(path, self.module):
+            with Interface(path, self.module, frontier=self.is_frontier()):
                 pass
         except OSError as exc:
             self.lights.show_state(0, "Port unavailable", str(exc))
@@ -604,6 +759,7 @@ class Window(QWidget):
         self.plot.profile = profile
         keys = list(profile)
         for i, c in enumerate(self.cards):
+            c.show()
             k = self.settings.value(self.module + str(i), keys[i])
             c.configure(profile, k if k in profile else keys[i])
         default = ["rpm", "mph", "tcc" if self.module == AUTO else "tps"]
@@ -664,7 +820,7 @@ class Window(QWidget):
         else:
             msg = "Disconnected. Select a port for the truck or choose Demo."
         if self.module == AUTO:
-            msg += " TCC is a raw command, not proof of lockup."
+            msg = "Legacy EA controller only. This RL4R01A uses the engine computer. Separate transmission readings are not available on this truck."
         self.foot.setText(msg)
 
     def controls(self):
@@ -687,6 +843,9 @@ class Window(QWidget):
             self.module == ENGINE and not busy and not self.recording
         )
         self.timing.setEnabled(self.id_layout.isEnabled())
+        self.survey_button.setEnabled(
+            self.is_frontier() and not busy and not self.recording
+        )
         self.modulebox.setEnabled(not busy and not self.recording and not playing)
         self.trydemo.setEnabled(not busy and not self.recording and self.source != DEMO)
         self.stop.setEnabled(bool(busy or playing or self.source == DEMO))
@@ -703,19 +862,38 @@ class Window(QWidget):
                 None: "IDLE",
                 "wait": "CONNECTING",
                 "find": "SEARCHING",
+                "survey": "CHECKING",
                 "codes": "READING",
             }.get(self.source, "")
         )
 
+    def is_frontier(self):
+        return (
+            self.module == ENGINE and TIMINGS[self.timing.currentText()] == "frontier"
+        )
+
     def update_addresses(self):
         self.address.clear()
+        if hasattr(self, "survey_button"):
+            self.survey_button.setEnabled(
+                self.is_frontier() and not self.worker and not self.recording
+            )
         if self.module == ENGINE:
+            if hasattr(self, "timing") and self.is_frontier():
+                self.address.addItem("ID ED", 0xED)
+                return
             self.address.addItem("Auto ID", None)
         for addr in ADDRESSES[self.module]:
             self.address.addItem(f"ID {addr:02X}", addr)
 
     def switch(self, s):
         self.module = s
+        self.mode.clear()
+        self.mode.addItems(
+            [ROAD, "RPM only", "All channels", SWITCHES]
+            if s == ENGINE
+            else ["All channels", "RPM only"]
+        )
         self.update_addresses()
         self.id_layout.setEnabled(self.module == ENGINE)
         self.timing.setEnabled(self.module == ENGINE)
@@ -751,7 +929,10 @@ class Window(QWidget):
         self.replay = None
         self.source = job or "wait"
         self.discovery = ""
-        if job == "find":
+        if job == "survey":
+            self.reset_survey()
+            self.survey_status.setText("Checking ED…")
+        elif job == "find":
             self.tabs.setCurrentWidget(self.trace.parentWidget())
             self.id_result.setText("Searching…")
         elif job == "codes":
@@ -759,7 +940,16 @@ class Window(QWidget):
         else:
             self.tabs.setCurrentIndex(0)
         self.configure()
+        if not job and self.mode.currentText() == ROAD:
+            self.road_view()
+        if not job and self.mode.currentText() == SWITCHES:
+            for card, key in zip(self.cards, ("raw13", "raw1e", "raw1f", "raw21")):
+                card.configure(self.profile, key)
+            self.plot.keys = ["rpm", "raw13", "raw1e"]
+            self.colors()
         self.failure = ""
+        if job != "find":
+            self.id_result.setText("No identification read in this session.")
         self.port_opened = False
         self.worker = Reader(
             self.port.currentData(),
@@ -770,6 +960,7 @@ class Window(QWidget):
             TIMINGS[self.timing.currentText()],
         )
         self.worker.found.connect(self.discovered)
+        self.worker.register.connect(self.register_result)
         self.worker.opened.connect(self.adapter_open)
         self.worker.responding.connect(self.ecu_reply)
         self.worker.batch.connect(self.receive)
@@ -802,6 +993,8 @@ class Window(QWidget):
 
     def finished(self):
         finding = self.worker.job == "find"
+        if self.worker.job == "survey" and len(self.checked_regs) < len(SURVEY):
+            self.survey_status.setText(f"Stopped after {len(self.checked_regs)} / 40")
         if finding and not self.discovery:
             self.id_result.setText(self.failure or "Search stopped")
         self.worker.deleteLater()
@@ -938,6 +1131,9 @@ class Window(QWidget):
         self.source = REPLAY
         self.modulebox.setCurrentText(self.module)
         self.configure()
+        if src == "Capture 4S021":
+            self.span.setCurrentText("10 s")
+            self.road_view()
         self.slider.setRange(0, round(self.duration * 1000))
         self.slider.setValue(0)
         self.paused = False

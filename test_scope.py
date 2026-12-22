@@ -16,11 +16,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from contextlib import redirect_stdout
 from io import StringIO
 
+import truck_run
 from app import LIVE, REPLAY, Window, application
 from consult import (
     AUTO,
     ENGINE,
     PROFILES,
+    ROAD,
+    SURVEY,
     Cancelled,
     Interface,
     ProtocolError,
@@ -77,6 +80,101 @@ FALLBACK = [("ffffef", "")] * 2 + [ED]
 def identification(length=32):
     payload = bytes(length - 5) + b"4L618"
     return [("d0", "2f"), ("f0", f"ff{length:02x}" + payload.hex()), STOP]
+
+
+HELLO = [("ff", "00"), ("ff", "00"), ("ed", "12")]
+TRUCK_ID = [("d0", "2f"), ("f0", truck_run.ID_FRAME.hex() * 2), STOP]
+SPEED = [step for r in ("00", "01", "0b") * 2 for step in [("5a", "a5"), (r, r)]]
+REG_CHECK = [
+    step
+    for r in SURVEY
+    for step in [
+        ("5a", "a5"),
+        (f"{r:02x}", f"{r:02x}" if r in truck_run.ACCEPTED else "fe"),
+        STOP,
+    ]
+]
+
+
+class Frontier(unittest.TestCase):
+    def test_truck_stream(self):
+        frames = b"".join(truck_run.frames())
+        self.assertEqual(len(frames), 7200)
+        steps = HELLO + TRUCK_ID + SPEED + [("f0", frames.hex()), STOP]
+        with ecu(steps) as port, Interface(port, ENGINE, frontier=True) as dev:
+            self.assertFalse(dev.io.dtr)
+            self.assertFalse(dev.io.rts)
+            with patch.object(dev.io, "write", wraps=dev.io.write) as write:
+                times = []
+
+                def sent(data):
+                    times.append(monotonic())
+                    return dev.io.write(data)
+
+                with patch.object(dev, "_send", side_effect=sent):
+                    self.assertEqual(dev.initialize(), 0xED)
+                self.assertEqual(
+                    [x.args[0] for x in write.call_args_list],
+                    [b"\xff", b"\xff", b"\xed"],
+                )
+                self.assertGreaterEqual(
+                    min(times[1] - times[0], times[2] - times[1]), 0.309
+                )
+                self.assertIn("23710-4S021", dev.identify())
+                dev.monitor(mode=ROAD)
+                self.assertEqual(
+                    [x.args[0].hex() for x in write.call_args_list[-13:-1]],
+                    [s[0] for s in SPEED],
+                )
+            values = [dev.sample() for _ in range(900)]
+        self.assertEqual(values, [row for t, row in truck_run.samples()])
+        rpm = [v["rpm"] for v in values]
+        self.assertEqual((min(rpm), max(rpm)), (825, 3175))
+        self.assertTrue(all(v["mph"] == 0 for v in values))
+
+    def test_bare_ack_on_default_cli(self):
+        with ecu([ED]) as port, redirect_stdout(StringIO()) as log:
+            self.assertEqual(probe([port, "--handshake-only"]), 0)
+        self.assertIn("ED • RX 12", log.getvalue())
+
+    def test_invalid_replies(self):
+        for steps in [[("ff", "12")], [("ffffed", "00000012")], [("ffffed", "10")]]:
+            with (
+                self.subTest(steps=steps),
+                ecu(steps) as port,
+                Interface(port, ENGINE, frontier=True) as dev,
+            ):
+                with self.assertRaises(ProtocolError):
+                    dev.initialize()
+                self.assertIsNone(dev.address)
+
+    def test_bad_duplicate(self):
+        with (
+            ecu(HELLO + SPEED + [("f0", "ff06001200001300"), STOP]) as port,
+            Interface(port, ENGINE, frontier=True) as dev,
+        ):
+            dev.initialize()
+            dev.monitor(mode=ROAD)
+            with self.assertRaisesRegex(ProtocolError, "duplicate"):
+                dev.sample()
+
+    def test_unexpected_register_ack(self):
+        with (
+            ecu(HELLO + [("5a", "5a")]) as port,
+            Interface(port, ENGINE, frontier=True) as dev,
+        ):
+            dev.initialize()
+            with self.assertRaisesRegex(ProtocolError, "Expected A5"):
+                dev.monitor(mode=ROAD)
+            self.assertFalse(dev.streaming)
+
+    def test_default_cli_samples(self):
+        with (
+            ecu(HELLO + TRUCK_ID + SPEED + [("f0", "ff06004600004600"), STOP]) as port,
+            redirect_stdout(StringIO()) as log,
+        ):
+            self.assertEqual(probe([port, "--samples", "1"]), 0)
+        self.assertIn("875.0 rpm", log.getvalue())
 
 
 class Protocol(unittest.TestCase):
@@ -190,7 +288,7 @@ class Protocol(unittest.TestCase):
 
     def test_cli_handshake_only(self):
         with ecu([INIT]) as port, redirect_stdout(StringIO()):
-            self.assertEqual(probe([port, "--handshake-only"]), 0)
+            self.assertEqual(probe([port, "--handshake-only", "--timing", "paced"]), 0)
 
     def test_cli_partial_success(self):
         with ecu([ED, ("d0", "00")]) as port, redirect_stdout(StringIO()):
@@ -305,12 +403,90 @@ class Desktop(unittest.TestCase):
             if monotonic() - start > 6:
                 self.fail(self.w.foot.text())
 
+    def test_mode6_offline(self):
+        w = self.w
+        with patch(
+            "app.Interface", side_effect=AssertionError("Unexpected serial access")
+        ):
+            w.obd_text.setPlainText(
+                "46 01 01 00 10 00 20\n460683000f0010\n460984000f0010\n460000000000\nNO DATA\n46068300100010"
+            )
+            table = w.obd_results
+            self.assertEqual(table.rowCount(), 6)
+            self.assertEqual(table.item(0, 3).text(), "Catalyst")
+            self.assertEqual(table.item(0, 4).text(), "16")
+            self.assertEqual(table.item(0, 6).text(), "Within limit")
+            self.assertEqual(table.item(1, 5).text(), "Min 16")
+            self.assertEqual(table.item(1, 6).text(), "Outside limit")
+            self.assertEqual(table.item(2, 6).text(), "No KA match")
+            self.assertIn("Expected", table.item(3, 6).text())
+            self.assertIn("Expected", table.item(4, 6).text())
+            self.assertEqual(table.item(5, 6).text(), "Within limit")
+            w.obd_text.clear()
+            self.assertEqual(table.rowCount(), 0)
+
+    def test_offline_run(self):
+        w = self.w
+        with patch("app.Interface", side_effect=AssertionError("Replay touched USB")):
+            for _ in range(2):
+                w.truck_replay()
+                self.assertEqual(w.source, REPLAY)
+                self.assertEqual(len(w.index), 1)
+                self.assertEqual(w.index[0][5], 900)
+                w.seek(9216)
+                self.assertEqual(len(w.rows), 900)
+                self.assertEqual(w.plot.keys, ["rpm", "mph"])
+                self.assertEqual(w.history.stats(w.replay)["rpm"][2], 3175)
+                self.assertLess(w.lights.level, 2)
+                self.assertTrue(w.cards[2].isHidden())
+            w.start_demo()
+            self.assertFalse(w.cards[2].isHidden())
+
+    def test_frontier_live_session(self):
+        w = self.w
+        with (
+            ecu(HELLO + TRUCK_ID + SPEED + [("f0", "ff06004600004600"), STOP]) as port,
+            patch("app.ports", return_value=[(port, "FTDI")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.connect.click()
+            self.wait_for(lambda: w.source == LIVE)
+            self.assertEqual(w.lights.level, 2)
+            self.assertIn("4S021", w.id_result.text())
+            self.assertEqual(w.rows[-1][1], {"rpm": 875, "mph": 0})
+            self.assertTrue(w.cards[2].isHidden())
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("Timeout", w.foot.text())
+            self.assertEqual(w.lights.level, 1)
+            self.assertFalse(w.rows)
+
+    def test_frontier_survey(self):
+        w = self.w
+        self.assertTrue(w.is_frontier())
+        self.assertEqual(w.address.currentData(), 0xED)
+        self.assertEqual(w.mode.currentText(), ROAD)
+        with (
+            ecu(HELLO + TRUCK_ID + REG_CHECK) as port,
+            patch("app.ports", return_value=[(port, "Test")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.survey_button.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("4S021", w.id_result.text())
+            self.assertEqual(len(w.checked_regs), 40)
+            self.assertEqual(sum(w.checked_regs.values()), 24)
+            self.assertEqual(w.registers.item(2, 2).text(), "Unsupported")
+            self.assertEqual(w.lights.level, 1)
+
     def test_find_ecu(self):
         w = self.w
         with (
             ecu([("ffffef", ""), ED] + identification()) as port,
             patch("app.ports", return_value=[(port, "Test")]),
         ):
+            w.timing.setCurrentText("Paced")
             w.scan()
             w.port.setCurrentIndex(1)
             w.find_ecu.click()
@@ -438,6 +614,7 @@ class Desktop(unittest.TestCase):
 
     def test_connection_loss(self):
         w = self.w
+        w.timing.setCurrentText("Paced")
         with (
             ecu(RPM + [("f0", "ff020040"), STOP]) as port,
             patch("app.ports", return_value=[]),
@@ -456,6 +633,7 @@ class Desktop(unittest.TestCase):
 
     def test_read_codes(self):
         w = self.w
+        w.timing.setCurrentText("Paced")
         with ecu([INIT, ("d1", "2e"), ("f0", "ff0413000803"), STOP]) as port:
             w.port.addItem(port, port)
             w.port.setCurrentIndex(w.port.count() - 1)

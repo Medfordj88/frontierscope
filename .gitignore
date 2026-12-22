@@ -26,3 +26,7 @@ secrets/
 /data/
 /recordings/
 /exports/
+
+# Local USB traffic
+*.pcap
+*.pcapng

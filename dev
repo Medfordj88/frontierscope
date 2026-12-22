@@ -14,8 +14,8 @@ Usage: ./dev [command]
   shell           Open a shell with the source mounted read-only
   gui             Open the Wayland app without USB
   live [port]     Open the Wayland app with one selected serial port
-  probe [port] [--timing paced|sync|burst] [--address auto|EF|ED]
-                  Check only the DDL1 engine handshake
+  probe [port] [--timing frontier|paced|sync|burst] [--address auto|EF|ED]
+                  Check the DDL1 engine handshake (default ED, Frontier timing)
   config          Print the resolved offline Compose configuration
 The default port is /dev/ttyUSB0. Only probe sends a request on startup.
 HELP

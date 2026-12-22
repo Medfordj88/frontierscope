@@ -1,6 +1,6 @@
-"""Selected KA24DE reference values from the 2000.5 Frontier EC manual."""
+"""Selected KA24DE reference values from the 2000 KA Frontier EC manual."""
 
-URL = "https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.5%2Fec.pdf#page=116"
+URL = "https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=85"
 REFERENCES = {
     "Warm idle": [
         ("maf", "0.9 – 1.8 V", lambda x: 0.9 <= x <= 1.8),
