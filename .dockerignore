@@ -1,0 +1,5 @@
+**
+!*.py
+!*.svg
+!requirements.txt
+!requirements-docker.txt

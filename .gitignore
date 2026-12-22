@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ruff_cache/
+.pytest_cache/
+.env
+.env.*
+consult-packages/
+*.sqlite*
+*.log
+frontier-serial*.txt
+Frontier-*.csv
+
+# Credentials and local configuration
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets/
+
+# Local recordings and exports
+/data/
+/recordings/
+/exports/

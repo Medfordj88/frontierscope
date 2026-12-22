@@ -1,0 +1,480 @@
+"""Linux integration tests. No vehicle or USB hardware required."""
+
+import csv
+import os
+import pty
+import select
+import tempfile
+import threading
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from time import monotonic, sleep
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from contextlib import redirect_stdout
+from io import StringIO
+
+from app import LIVE, REPLAY, Window, application
+from consult import (
+    AUTO,
+    ENGINE,
+    PROFILES,
+    Cancelled,
+    Interface,
+    ProtocolError,
+    describe,
+)
+from probe import main as probe
+from references import gate
+
+
+@contextmanager
+def ecu(steps):
+    master, slave = pty.openpty()
+    errors = []
+
+    def serve():
+        try:
+            for expect, answer in steps:
+                want = bytes.fromhex(expect)
+                got = b""
+                while len(got) < len(want):
+                    if not select.select([master], [], [], 3)[0]:
+                        raise TimeoutError(expect)
+                    got += os.read(master, len(want) - len(got))
+                if want != got:
+                    raise AssertionError((want, got))
+                if answer:
+                    os.write(master, bytes.fromhex(answer))
+        except Exception as e:
+            errors.append(e)
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    try:
+        yield os.ttyname(slave)
+        th.join(4)
+        if errors:
+            raise errors[0]
+        if th.is_alive():
+            raise TimeoutError("simulator")
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
+INIT = ("ffffef", "10")
+RPM = [INIT, ("5a00", "a500"), ("5a01", "a501")]
+STOP = ("30", "cf")
+
+
+ED = ("ffffed", "12")
+FALLBACK = [("ffffef", "")] * 2 + [ED]
+
+
+def identification(length=32):
+    payload = bytes(length - 5) + b"4L618"
+    return [("d0", "2f"), ("f0", f"ff{length:02x}" + payload.hex()), STOP]
+
+
+class Protocol(unittest.TestCase):
+    def test_pacing(self):
+        sends = []
+        with ecu([INIT]) as port, Interface(port, ENGINE) as d:
+            write = d.io.write
+
+            def stamped(data):
+                sends.append((monotonic(), data))
+                return write(data)
+
+            d.io.write = stamped
+            self.assertEqual(d.initialize(timing="paced"), 0xEF)
+            self.assertEqual([pkt for _, pkt in sends], [b"\xff", b"\xff", b"\xef"])
+            self.assertGreaterEqual(sends[1][0] - sends[0][0], 0.279)
+            self.assertGreaterEqual(sends[2][0] - sends[1][0], 0.069)
+
+    def test_sync_responds_or_silent(self):
+        for reply in ("cf", ""):
+            with (
+                self.subTest(reply=reply),
+                ecu([("30", reply), ED]) as port,
+                Interface(port, ENGINE) as d,
+            ):
+                self.assertEqual(d.initialize(0xED, timing="sync"), 0xED)
+
+    def test_sync_invalid_reply(self):
+        with ecu([("30", "10")]) as port, Interface(port, ENGINE) as d:
+            with self.assertRaisesRegex(ProtocolError, "initial stop"):
+                d.initialize(timing="sync")
+            self.assertIsNone(d.address)
+
+    def test_paced_cancel(self):
+        with ecu([("ff", "")]) as port, Interface(port, ENGINE) as d:
+            calls = iter([False, True])
+            with self.assertRaises(Cancelled):
+                d.initialize(cancel=lambda: next(calls), timing="paced")
+
+    def test_paced_wrong_module(self):
+        with ecu([]) as port, Interface(port, AUTO) as d:
+            with self.assertRaises(ValueError):
+                d.initialize(timing="sync")
+
+    def test_auto_ed_live(self):
+        with (
+            ecu(FALLBACK + RPM[1:] + [("f0", "ff020040"), STOP]) as port,
+            Interface(port, ENGINE) as d,
+        ):
+            self.assertEqual(d.initialize(), 0xED)
+            d.monitor(True)
+            self.assertEqual(d.sample(), {"rpm": 800})
+
+    def test_legacy_and_late_are_independent_of_address(self):
+        for handshake in (INIT, ED):
+            for length in (22, 32):
+                with (
+                    self.subTest(handshake=handshake, length=length),
+                    ecu([handshake] + identification(length)) as port,
+                    Interface(port, ENGINE) as d,
+                ):
+                    d.initialize(int(handshake[0][-2:], 16))
+                    result = d.identify()
+                    self.assertIn("23710-4L618", result)
+                    self.assertIn(f"{length} bytes", result)
+
+    def test_forced_format_mismatch_stops_stream(self):
+        with ecu([INIT] + identification(22)) as port, Interface(port, ENGINE) as d:
+            d.initialize()
+            with self.assertRaisesRegex(ProtocolError, "Expected 32"):
+                d.identify("Late / Z32")
+            self.assertFalse(d.streaming)
+
+    def test_forced_ed_fault_request(self):
+        with (
+            ecu([ED, ("d1", "2e"), ("f0", "ff025500"), STOP]) as port,
+            Interface(port, ENGINE) as d,
+        ):
+            d.initialize(0xED)
+            self.assertEqual(d.codes(), b"\x55\x00")
+
+    def test_no_cross_module_requests(self):
+        with ecu([]) as port, Interface(port, AUTO) as d:
+            with self.assertRaises(ValueError):
+                d.initialize(0xED)
+            with self.assertRaises(ProtocolError):
+                d.identify()
+
+    def test_bad_handshakes(self):
+        for answer in ("ffffef", "12", "00", "15"):
+            with (
+                self.subTest(answer=answer),
+                ecu([("ffffef", answer)]) as port,
+                Interface(port, ENGINE) as d,
+            ):
+                with self.assertRaisesRegex(ProtocolError, "unexpected reply"):
+                    d.initialize()
+                self.assertIsNone(d.address)
+
+    def test_cancel_before_fallback(self):
+        with ecu([("ffffef", "")]) as port, Interface(port, ENGINE) as d:
+            calls = iter([False, True])
+            with self.assertRaises(Cancelled):
+                d.initialize(cancel=lambda: next(calls))
+
+    def test_cli_id(self):
+        output = StringIO()
+        with ecu([ED] + identification()) as port, redirect_stdout(output):
+            self.assertEqual(probe([port, "--address", "ED"]), 0)
+        self.assertIn("Late / Z32", output.getvalue())
+
+    def test_cli_handshake_only(self):
+        with ecu([INIT]) as port, redirect_stdout(StringIO()):
+            self.assertEqual(probe([port, "--handshake-only"]), 0)
+
+    def test_cli_partial_success(self):
+        with ecu([ED, ("d0", "00")]) as port, redirect_stdout(StringIO()):
+            self.assertEqual(probe([port, "--address", "ED"]), 2)
+
+    def test_rpm(self):
+        with (
+            ecu(RPM + [("f0", "ff020040ff0200cfff020050"), STOP]) as port,
+            Interface(port, ENGINE) as d,
+        ):
+            d.initialize()
+            d.monitor(True)
+            self.assertEqual(d.sample(), {"rpm": 800})
+
+    def test_engine(self):
+        regs = [0, 1, 11, 8, 12, 13, 4, 5, 9, 20, 21, 22, 23]
+        steps = (
+            [INIT]
+            + [(f"5a{r:02x}", f"a5{r:02x}" if r != 9 else "a5fe") for r in regs]
+            + [("f0", "ff0c 0040 00 82 af 14 00c8 012c 5a 3c"), STOP]
+        )
+        with ecu(steps) as port, Interface(port, ENGINE) as d:
+            d.initialize()
+            d.monitor()
+            self.assertEqual(
+                d.sample(),
+                {
+                    "rpm": 800,
+                    "mph": 0,
+                    "cool": 176,
+                    "volt": 14,
+                    "tps": 0.4,
+                    "maf": 1,
+                    "inj": 3,
+                    "timing": 20,
+                    "aac": 30,
+                },
+            )
+
+    def test_transmission(self):
+        regs = [6, 14, 12, 17, 2, 3, 4, 15, 16, 9]
+        steps = (
+            [("ffffea", "15")]
+            + [(f"5a{r:02x}", f"a5{r:02x}") for r in regs]
+            + [("f0", "ff0a 19 00 03 7f 14 32 af 00 32 01"), STOP]
+        )
+        with ecu(steps) as port, Interface(port, AUTO) as d:
+            d.initialize()
+            d.monitor()
+            data = d.sample()
+            self.assertEqual(
+                (data["rpm"], data["gear"], data["tcc"], data["fluid"]),
+                (800, 4, 127, 1),
+            )
+
+    def test_d1(self):
+        with (
+            ecu([INIT, ("d1", "2e"), ("f0", "ff025500"), STOP]) as port,
+            Interface(port, ENGINE) as d,
+        ):
+            d.initialize()
+            self.assertIn("no stored", describe(ENGINE, d.codes()))
+        self.assertNotIn("no stored", describe(AUTO, b"\x55\x00"))
+
+    def test_no_response(self):
+        with (
+            ecu([("ffffef", "")] * 2 + [("ffffed", "")] * 2) as port,
+            Interface(port, ENGINE) as d,
+        ):
+            with self.assertRaisesRegex(ProtocolError, "No DDL1"):
+                d.initialize()
+
+    def test_bad_header(self):
+        with ecu(RPM + [("f0", "ff01"), STOP]) as port, Interface(port, ENGINE) as d:
+            d.initialize()
+            d.monitor(True)
+            with self.assertRaises(ProtocolError):
+                d.sample()
+
+    def test_bad_echo(self):
+        with ecu([INIT, ("5a00", "a501")]) as port, Interface(port, ENGINE) as d:
+            d.initialize()
+            with self.assertRaises(ProtocolError):
+                d.monitor(True)
+
+    def test_gate(self):
+        self.assertTrue(gate("Warm idle", {"rpm": 800, "mph": 0}))
+        self.assertTrue(gate("Warm idle", {"rpm": 800, "mph": 4, "cool": 180}))
+        self.assertFalse(gate("Warm idle", {"rpm": 800, "mph": 0, "cool": 180}))
+
+
+class Desktop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = application()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.w = Window(Path(self.tmp.name))
+        self.w.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def wait_for(self, test):
+        start = monotonic()
+        while not test():
+            self.app.processEvents()
+            sleep(0.01)
+            if monotonic() - start > 6:
+                self.fail(self.w.foot.text())
+
+    def test_find_ecu(self):
+        w = self.w
+        with (
+            ecu([("ffffef", ""), ED] + identification()) as port,
+            patch("app.ports", return_value=[(port, "Test")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.find_ecu.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertEqual(w.tabs.currentIndex(), 3)
+            self.assertIn("ID ED replied", w.id_result.text())
+            self.assertIn("23710-4L618", w.id_result.text())
+            self.assertIn("Late / Z32", w.trace.toPlainText())
+            self.assertEqual(w.lights.level, 1)
+            self.assertFalse(w.rows)
+
+    def test_find_transmission_handshake_only(self):
+        w = self.w
+        with (
+            ecu([("ffffea", "15")]) as port,
+            patch("app.ports", return_value=[(port, "Test")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.modulebox.setCurrentText(AUTO)
+            self.assertEqual(w.address.currentData(), 0xEA)
+            self.assertFalse(w.id_layout.isEnabled())
+            w.find_ecu.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("ID EA replied", w.id_result.text())
+            self.assertNotIn("TX   D0", w.trace.toPlainText())
+
+    def test_gui_optional_identity_failure(self):
+        w = self.w
+        with (
+            ecu([ED, ("d0", "ee")]) as port,
+            patch("app.ports", return_value=[(port, "Test")]),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.address.setCurrentText("ID ED")
+            w.find_ecu.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("ID ED replied", w.id_result.text())
+            self.assertIn("ID read failed", w.id_result.text())
+            self.assertTrue(w.connect.isEnabled())
+
+    def test_hotplug(self):
+        w = self.w
+        with (
+            patch("app.ports", return_value=[]) as listing,
+            patch("app.Interface") as interface,
+        ):
+            w.refresh.click()
+            self.assertEqual(w.lights.level, 0)
+            listing.return_value = [("/dev/ttyUSB1", "Serial")]
+            self.wait_for(lambda: w.lights.level == 1)
+            self.assertEqual(w.port.currentIndex(), 0)
+            w.port.setCurrentIndex(1)
+            listing.return_value.append(("/dev/ttyUSB0", "Other"))
+            w.scan()
+            self.assertEqual(w.port.currentData(), "/dev/ttyUSB1")
+            interface.assert_not_called()
+            listing.return_value = []
+            w.scan()
+            self.assertEqual(w.lights.level, 0)
+            self.assertFalse(w.usb_test.isEnabled())
+
+    def test_usb_only(self):
+        w = self.w
+        master, slave = pty.openpty()
+        try:
+            with patch("app.ports", return_value=[(os.ttyname(slave), "Serial")]):
+                w.scan()
+                w.port.setCurrentIndex(1)
+                w.usb_test.click()
+                self.assertEqual(w.lights.caption, "USB port OK")
+                self.assertEqual(w.lights.level, 1)
+                self.assertFalse(select.select([master], [], [], 0.05)[0])
+                self.assertIsNone(w.worker)
+                w.connect.click()
+                self.wait_for(lambda: w.lights.caption == "Adapter open")
+                self.wait_for(lambda: w.worker is None)
+                self.assertEqual(w.lights.level, 1)
+                self.assertIn("No DDL1", w.foot.text())
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_unavailable(self):
+        w = self.w
+        with (
+            patch("app.ports", return_value=[("/dev/ttyUSB9976", "Serial")]),
+            patch("app.Interface", side_effect=PermissionError("Denied")),
+        ):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.usb_test.click()
+            self.assertEqual(w.lights.level, 0)
+            self.assertIn("Denied", w.foot.text())
+            w.connect.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertEqual(w.lights.level, 0)
+
+    def test_demo_record_and_replay(self):
+        w = self.w
+        w.modulebox.setCurrentText(AUTO)
+        self.assertIn("tcc", w.plot.keys)
+        w.rec.click()
+        self.wait_for(lambda: len(list(w.history.rows(w.recording))) >= 3)
+        w.rec.click()
+        run = w.index[0][0]
+        w.sessions.selectRow(0)
+        w.load()
+        self.assertEqual(w.source, REPLAY)
+        self.assertNotEqual(w.lights.level, 2)
+        self.assertFalse(w.rec.isEnabled())
+        w.play.click()
+        w.slider.setValue(100)
+        self.assertAlmostEqual(w.pos, 0.1)
+        self.assertTrue(w.rows)
+        path = Path(self.tmp.name) / "test.csv"
+        w.history.export(run, path, PROFILES[AUTO])
+        with path.open() as f:
+            records = list(csv.reader(f))
+        self.assertEqual(records[1][1:3], ["Demo", AUTO])
+        self.assertIn("gear", w.history.stats(run))
+        w.stop.click()
+        self.assertFalse(w.rows)
+
+    def test_connection_loss(self):
+        w = self.w
+        with (
+            ecu(RPM + [("f0", "ff020040"), STOP]) as port,
+            patch("app.ports", return_value=[]),
+        ):
+            w.port.addItem(port, port)
+            w.port.setCurrentIndex(w.port.count() - 1)
+            w.mode.setCurrentIndex(1)
+            w.connect.click()
+            self.wait_for(lambda: w.source == LIVE)
+            self.assertEqual(w.lights.level, 2)
+            self.assertEqual(w.rows[-1][1], {"rpm": 800})
+            self.wait_for(lambda: w.worker is None)
+            self.assertFalse(w.rows)
+            self.assertEqual(w.lights.level, 0)
+            self.assertIn("Timeout", w.foot.text())
+
+    def test_read_codes(self):
+        w = self.w
+        with ecu([INIT, ("d1", "2e"), ("f0", "ff0413000803"), STOP]) as port:
+            w.port.addItem(port, port)
+            w.port.setCurrentIndex(w.port.count() - 1)
+            w.read.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("13 00 08 03", w.result.toPlainText())
+
+    def test_reference(self):
+        w = self.w
+        w.check_sample()
+        self.assertIn("excluded", w.context.text())
+        w.source = LIVE
+        w.rows.append(
+            (monotonic(), {"mph": 0, "cool": 180, "rpm": 800, "maf": 1.5, "inj": 5})
+        )
+        w.check_sample()
+        self.assertEqual(w.ref.item(0, 3).text(), "Within reference")
+        self.assertEqual(w.ref.item(1, 3).text(), "Outside reference")
+
+
+if __name__ == "__main__":
+    unittest.main()

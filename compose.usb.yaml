@@ -1,0 +1,6 @@
+services:
+  dev:
+    group_add:
+      - "${FS_USB_GROUP:?Use ./dev probe or ./dev live}"
+    devices:
+      - "${FS_PORT:?Select a serial port}:${FS_PORT:?Select a serial port}:rw"

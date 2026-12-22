@@ -1,0 +1,21 @@
+services:
+  dev:
+    environment:
+      QT_QPA_PLATFORM: wayland
+      WAYLAND_DISPLAY: /run/frontierscope-wayland
+      XDG_DATA_HOME: /data
+      HOME: /data
+    volumes:
+      - type: bind
+        source: "${FS_SOCKET:?Start from a local Wayland terminal with ./dev gui}"
+        target: /run/frontierscope-wayland
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${FS_DATA:?Use ./dev gui to prepare the recordings folder}"
+        target: /data
+        bind:
+          create_host_path: false
+    working_dir: /data
+    command: ["python", "/workspace/app.py"]

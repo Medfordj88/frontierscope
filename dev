@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+
+usage() {
+    cat <<'HELP'
+Usage: ./dev [command]
+  up              Start the development container and run its tests
+  status          Show the development container
+  down            Stop and remove this development container
+  verify          Build and run all offline tests (default)
+  test [tests]    Run the full suite or named unittest cases
+  build           Build the Python and Qt image
+  shell           Open a shell with the source mounted read-only
+  gui             Open the Wayland app without USB
+  live [port]     Open the Wayland app with one selected serial port
+  probe [port] [--timing paced|sync|burst] [--address auto|EF|ED]
+                  Check only the DDL1 engine handshake
+  config          Print the resolved offline Compose configuration
+The default port is /dev/ttyUSB0. Only probe sends a request on startup.
+HELP
+}
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+action=${1:-verify}
+if (( $# )); then shift; fi
+case "$action" in
+    help|-h|--help) usage; exit 0 ;;
+    up|status|down|verify|config|build|shell|gui) (( $# == 0 )) || fail "Unexpected arguments to $action" ;;
+    test|live|probe) ;;
+    *) usage >&2; exit 2 ;;
+esac
+FS_UID=$(id -u)
+FS_GID=$(id -g)
+export FS_UID FS_GID
+compose=(docker compose -p frontierscope-dev -f compose.yaml)
+
+if [[ "$action" == live || "$action" == probe ]]; then
+    port=/dev/ttyUSB0
+    if (( $# )) && [[ "$1" != -* ]]; then port=$1; shift; fi
+    if [[ "$action" == live && $# != 0 ]]; then fail 'Usage: ./dev live [port]'; fi
+    FS_PORT=$(realpath -e -- "$port") || fail "Connect the adapter first or specify its /dev path."
+    [[ "$FS_PORT" =~ ^/dev/(ttyUSB|ttyACM|rfcomm)[0-9]+$ && -c "$FS_PORT" ]] ||
+        fail 'Choose a ttyUSB, ttyACM or rfcomm serial device.'
+    [[ -r "$FS_PORT" && -w "$FS_PORT" ]] || fail "Check permissions on $FS_PORT and your dialout membership."
+    FS_USB_GROUP=$(stat -c '%g' -- "$FS_PORT")
+    export FS_PORT FS_USB_GROUP
+    compose+=(-f compose.usb.yaml)
+fi
+if [[ "$action" == gui || "$action" == live ]]; then
+    FS_SOCKET=${WAYLAND_DISPLAY:-wayland-0}
+    if [[ "$FS_SOCKET" != /* ]]; then FS_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$FS_UID}/$FS_SOCKET"; fi
+    [[ -S "$FS_SOCKET" ]] || fail 'Open a terminal on the Zorin Wayland desktop. No local Wayland socket found.'
+    FS_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/frontierscope-dev"
+    (umask 077 && mkdir -p -- "$FS_DATA")
+    export FS_SOCKET FS_DATA
+    compose+=(-f compose.gui.yaml)
+    echo "Development recordings and exports: $FS_DATA"
+fi
+
+docker compose version >/dev/null 2>&1 || fail 'Docker with Compose v2 is required. Check docker compose version.'
+run=("${compose[@]}" run --rm --build)
+case "$action" in
+    up)
+        "${compose[@]}" up --build -d dev
+        "${compose[@]}" exec -T dev python -m unittest -q
+        exec "${compose[@]}" ps
+        ;;
+    status) exec "${compose[@]}" ps ;;
+    down) exec "${compose[@]}" down ;;
+    build|config) exec "${compose[@]}" "$action" ;;
+    verify|test) exec "${run[@]}" -T dev python -m unittest -v "$@" ;;
+    gui|live) exec "${run[@]}" -T dev ;;
+    probe) exec "${run[@]}" -T dev python probe.py "$FS_PORT" --handshake-only "$@" ;;
+    shell) exec "${run[@]}" dev /bin/bash ;;
+esac

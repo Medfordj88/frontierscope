@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+target="$HOME/.local/opt/frontierscope"
+apps="$HOME/.local/share/applications"
+mkdir -p "$target" "$apps"
+if ! python3 -m venv "$target/venv"; then
+    echo 'On Zorin, install python3-venv with sudo apt install python3-venv and run this command again.' >&2
+    exit 1
+fi
+"$target/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
+if [[ "$PWD" != "$target" ]]; then
+    cp app.py probe.py consult.py history.py references.py visuals.py test_scope.py arrow.svg mark.svg requirements.txt README.md "$target/"
+    mkdir -p "$target/tools"
+    cp tools/INSPECTION.md tools/inventory.csv tools/get_tools.py "$target/tools/"
+fi
+cd "$target"
+QT_QPA_PLATFORM=offscreen "$target/venv/bin/python" -m unittest -q
+cat > "$apps/frontierscope.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=FrontierScope
+Comment=Read-only DDL1 monitor and drive recordings
+Exec="$target/venv/bin/python" "$target/app.py"
+Icon=$target/mark.svg
+Terminal=false
+Categories=Utility;
+EOF
+echo 'Installed. Launch FrontierScope from the applications menu.'
+if [[ "${1:-}" != --no-launch ]]; then
+    exec "$target/venv/bin/python" "$target/app.py"
+fi
