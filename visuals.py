@@ -154,6 +154,7 @@ class Scope(QWidget):
             prev = None
             for t, d in rows:
                 if k not in d:
+                    prev = None
                     continue
                 x = left + (t - start) / self.span * span
                 y = (top + bottom) / 2 - (d[k] - mid) / rng * (bottom - top)

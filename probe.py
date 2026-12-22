@@ -50,7 +50,7 @@ def main(argv=None):
         with Interface(
             args.port, ENGINE, trace, frontier=args.timing == "frontier"
         ) as device:
-            trace(f"FrontierScope 0.5 • {args.port} • 9600 8N1 • {args.address}")
+            trace(f"FrontierScope 0.6 • {args.port} • 9600 8N1 • {args.address}")
             device.initialize(
                 None if args.address == "auto" else int(args.address, 16),
                 timing=args.timing,

@@ -1,16 +1,16 @@
-# FrontierScope 0.5 desktop Docker handoff
+# FrontierScope 0.6 desktop Docker handoff
 
 ## Task for desktop Codex
 
 Set up this project locally on John's Zorin desktop, leave the dedicated development container running after verification and report what passed. This package contains the full project. Do not modify other Compose projects or the existing native application.
 
-1. Use the existing ~/Projects/frontierscope checkout if it points to Medfordj88/frontierscope. Check git status and preserve local work. With a clean checkout run the following. If already on the branch, check for a fast-forward update. For a fresh clone use `git clone --branch frontier-0.5 https://github.com/Medfordj88/frontierscope.git ~/Projects/frontierscope`. For a source ZIP use its extracted directory directly and skip Git commands.
+1. Use the existing ~/Projects/frontierscope checkout if it points to Medfordj88/frontierscope. Check git status and preserve local work. With a clean checkout run the following. If already on the branch, check for a fast-forward update. For a fresh clone use `git clone --branch frontier-0.6 https://github.com/Medfordj88/frontierscope.git ~/Projects/frontierscope`. For a source ZIP use its extracted directory directly and skip Git commands.
 
 ```bash
 cd ~/Projects/frontierscope
 git fetch origin
-git switch frontier-0.5
-git merge --ff-only origin/frontier-0.5
+git switch frontier-0.6
+git merge --ff-only origin/frontier-0.6
 ```
 
 2. Check the local Docker context, client and server, Compose v2 and any existing project named frontierscope-dev. Confirm there is no unrelated project using that name. Run as the desktop account. Do not change daemon permissions, publish ports or connect the adapter to complete this setup.
@@ -27,7 +27,7 @@ docker compose ls -a
 docker compose -p frontierscope-dev -f compose.yaml exec -T dev python -c 'import sys, PySide6, serial; print(sys.version, PySide6.__version__, serial.VERSION)'
 ```
 
-4. Verify that the service named dev stays running, its source mount at /workspace points to this project and is read-only, and no host port or serial device is mapped. The baseline suite has 43 tests. If one fails, run ./dev verify for a verbose log, diagnose the first failure, fix project-local problems and rerun ./dev up. Never report a successful build from a configuration check alone.
+4. Verify that the service named dev stays running, its source mount at /workspace points to this project and is read-only, and no host port or serial device is mapped. The baseline suite has 51 tests. If one fails, run ./dev verify for a verbose log, diagnose the first failure, fix project-local problems and rerun ./dev up. Never report a successful build from a configuration check alone.
 5. If a local Wayland desktop session is available, smoke-test ./dev gui without USB. Confirm the window opens, demo works and no simulated ECU connection turns the indicator green. Choose Recordings → Load truck run twice. Check that a single capture session shows 900 samples, two revs and 0 mph. Open Registers and check the 24 accepted probes in the capture column. Check the offline OBD-II example in README.md. Close the GUI after checking. If this is an SSH session without a display, report that the GUI check is pending.
 6. Return the project path, service status, test count, GUI result and any issue left. When a step requires John to run a command, give a paste-ready block and explicitly ask him to send the output. Keep the summary short.
 
@@ -42,4 +42,4 @@ docker compose -p frontierscope-dev -f compose.yaml exec -T dev python -c 'impor
 
 The Zorin laptop saw FTDI 0403:6001 on /dev/ttyUSB0. Windows tests with the same adapter showed ED → 12 with and without leading zeros. The DataScan capture returned a 32-byte ID ending 4S021 and the RPM + speed stream. EA was silent. Keep the 14-pin reader read-only and separate from OBD-II. Preserve raw bytes where bit assignments are uncertain. Keep packet captures and vehicle identifiers out of Git.
 
-The next vehicle check is the native probe in README.md with --samples 100 on the laptop when the truck is available. Record whether the engine was off, the adapter used, the ED reply, ID suffix, sample count and any failure. Do not treat a virtual test as hardware validation. Verify moving-speed scaling and switch meanings independently before adding labels. Live 16-pin ELM327 work is pending adapter identification. Do not use the FTDI DDL1 device as an ELM327.
+Version 0.5 connected on Zorin, returned 24 accepted register probes and captured 1,442 stationary samples across 10 live channels. No switch bytes were recorded in that session. Use the new Transmission tab for the ED stream described in README.md. drivetrain.py estimates a forward ratio and compares raw bit states across RPM bands. Keep TCC explicitly unmapped until verified independently. Check new stream sizes on real hardware later. Live ELM327 support is pending.

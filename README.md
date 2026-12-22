@@ -1,6 +1,21 @@
-# FrontierScope 0.5 • Zorin Linux preview
+# FrontierScope 0.6 • Zorin Linux preview
 
-A read-only diagnostic monitor for the 2000 Nissan Frontier XE KA24DE. This release is based on recordings from one truck using a 14-pin CONSULT cable. The Linux implementation has been exercised against those replies through virtual serial ports. A live Linux session on the truck still needs confirmation.
+Read-only diagnostics for the 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The new 0.6 stream combinations have been tested on simulated serial ports. They still need verification on the truck.
+
+## RL4R01A transmission
+
+Use the **Transmission tab**, keeping the module dropdown on Engine. The Legacy EA dropdown entry is for other vehicles with a separate transmission controller.
+
+1. Choose the 14-pin cable port. Stop any current session. Click Transmission → Start ED stream. This selects Engine, Frontier timing and ED automatically. The app requests RPM, road speed, throttle voltage, coolant and four switch bytes (13, 1E, 1F, 21). It sends no actuator commands.
+2. Click Record, then Save session when finished. Recordings → Export CSV includes the raw bytes as decimal integers. A blank cell indicates missing data. Replay a recording, open Transmission and select a bit or estimated gear to graph it with RPM and speed. Click a bit in the table to graph it. Both Monitor and Transmission share the time window and replay controls. The original bundled recording contains only RPM and speed.
+3. Each amber bit changed in the visible time window. Hover for transition counts. The panel compares warm, stationary samples in the idle and 2,000 rpm bands. It reports byte.bit and the observed transition, including inverted polarity. A match could be another output such as the closed throttle switch. It cannot confirm TCC identity or engagement.
+4. The comparison requires speed zero, coolant above 158 °F, at least one continuous second each at 600–1,050 and 1,900–2,100 rpm, with gaps of at most 250 ms. These are software filters. Only stable bits with opposite values across the two bands are listed. Nissan's [EC-86 data monitor table](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=86) gives reference states for TCC cancellation. The byte location is unknown.
+5. Estimated gear is the nearest forward ratio within 8% at 15 mph or more and at least 600 rpm. The calculation assumes original P215/65R15 speed calibration, a 35/9 axle and [RL4R01A ratios from AT-122](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fat.pdf#page=122). See [PD-71](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fpd.pdf#page=71) for the regular cab automatic axle. A ratio match can be misleading under acceleration, converter slip, shifting, coasting or reverse. The app cannot measure gear, clutch slip, lockup or ATF temperature. Review recordings when parked.
+
+### Other accepted bytes
+
+Engine → Extra bytes → Connect reads 11, 1A, 1C, 35, 33, 38, 10, 29, 2A and 3A (hex) with RPM and throttle. These are stored unscaled. The Registers labels are hypotheses based on the generic tables and other Nissan controllers. If an ECU rejects the selection, stop and save the serial log. Older engine conversions, particularly ignition timing, still require independent checks.
+
 
 ## Try it indoors
 
@@ -68,7 +83,7 @@ To update from an earlier version, close the older app and run the installer fro
 1. Park, apply the parking brake, turn the ignition off and plug in the matching 14-pin DDL1 interface. Select the port that appears with the cable. Close other serial applications. Turn the key on with the engine off. Never operate the laptop while driving.
 2. Select Engine → ID ED → Find ECU. The serial log should show an ED acknowledgement of 12. The D0 read should return 32 payload bytes with suffix 4S021 for the captured ECU. The displayed 23710 prefix is inferred. The app closes the port after identification.
 3. Choose RPM + speed → Connect. Both readings should be zero with a stationary truck and engine off. Stop and save the serial log. If identification failed after a successful handshake, RPM only skips identification. Use the Registers tab separately to compare support.
-4. All channels tries the generic engine conversions. Switch bytes shows four raw registers along with RPM. Label and scaling checks are still needed, especially for any switch or solenoid meaning. Dashes mean no value. The optional Transmission profile is for other Nissan setups with a separate EA controller. EA did not respond here. No gear, converter slip or ATF temperature is inferred for this RL4R01A.
+4. All channels keeps the original ten generic engine conversions. Switch bytes shows four raw registers along with RPM. Label and scaling checks are still needed, especially for any switch or solenoid meaning. Dashes mean no value. The optional Transmission profile is for other Nissan setups with a separate EA controller. EA did not respond here. No gear, converter slip or ATF temperature is inferred for this RL4R01A.
 5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No active tests, fault clearing, airbag requests, ECU programming or tire-size changes are implemented.
 
 ### Terminal checks

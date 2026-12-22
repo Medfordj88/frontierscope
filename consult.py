@@ -44,6 +44,9 @@ SURVEY = bytes.fromhex(
     "00 04 06 08 09 0A 0B 0C 0D 0F 11 12 14 16 17 1A 1B 1C 1D 22 "
     "35 36 28 33 0E 2A 10 24 26 18 25 2F 29 3A 2D 38 13 1E 1F 21"
 )
+TRANS = "RL4R01A"
+EXTRA = "Extra bytes"
+EXTRA_REGS = (0x11, 0x1A, 0x1C, 0x35, 0x33, 0x38, 0x10, 0x29, 0x2A, 0x3A)
 ROAD = "RPM + speed"
 SWITCHES = "Switch bytes"
 # A second copy of each group is requested in the observed six-byte stream.
@@ -62,7 +65,7 @@ PROFILES = {
         "timing": Channel("Ignition timing", "° BTDC", (22,), -1, 110, -10, 60),
         **{
             f"raw{r:02x}": Channel(f"Register {r:02X}", "raw", (r,), 1, 0, 0, 255)
-            for r in (0x13, 0x1E, 0x1F, 0x21)
+            for r in (0x13, 0x1E, 0x1F, 0x21, *EXTRA_REGS)
         },
         "aac": Channel("Idle valve", "%", (23,), 0.5, 0, 0, 100, 1),
     },
@@ -364,10 +367,16 @@ class Interface:
         channels = PROFILES[self.module]
         if mode in (ROAD, SWITCHES) and self.module != ENGINE:
             raise ValueError("Engine mode only")
-        if mode == ROAD:
+        if mode in (TRANS, EXTRA) and (not self.frontier or self.address != 0xED):
+            raise ProtocolError("This capture requires Frontier ED timing")
+        if mode == TRANS:
+            keys = ["rpm", "mph", "tps", "cool", "raw13", "raw1e", "raw1f", "raw21"]
+        elif mode == EXTRA:
+            keys = ["rpm", "tps"] + [f"raw{r:02x}" for r in EXTRA_REGS]
+        elif mode == ROAD:
             keys = ["rpm", "mph"]
         elif mode == SWITCHES:
-            keys = ["rpm"] + [k for k in channels if k.startswith("raw")]
+            keys = ["rpm", "raw13", "raw1e", "raw1f", "raw21"]
         else:
             keys = (
                 list(channels)[:1]

@@ -29,6 +29,8 @@ from consult import (
     ProtocolError,
     describe,
 )
+from drivetrain import compare_bands, bit_changes, gear_estimate
+from consult import EXTRA, TRANS
 from probe import main as probe
 from references import gate
 
@@ -94,6 +96,70 @@ REG_CHECK = [
         STOP,
     ]
 ]
+
+
+def selection(registers):
+    return [step for r in registers.split() for step in [("5a", "a5"), (r, r)]]
+
+
+class Drivetrain(unittest.TestCase):
+    def test_estimates(self):
+        for gear, rpm in enumerate([6730, 3734, 2417, 1677], 1):
+            self.assertEqual(gear_estimate({"rpm": rpm, "mph": 48}), gear)
+        for rpm, speed in [(853, 0), (850, 7), (0, 48), (3000, 48)]:
+            self.assertIsNone(gear_estimate({"rpm": rpm, "mph": speed}))
+
+    def test_bit_order_and_gaps(self):
+        rows = [
+            (0, {"raw13": 0}),
+            (1, {"raw13": 129}),
+            (2, {"raw13": 1}),
+            (3, {}),
+            (4, {"raw13": 0}),
+        ]
+        self.assertEqual(bit_changes(rows)["raw13"], [1, 0, 0, 0, 0, 0, 0, 2])
+
+    def test_band_comparison(self):
+        rows = [
+            (
+                i / 10,
+                dict(
+                    mph=0,
+                    cool=170,
+                    rpm=850 if i < 15 else 2000,
+                    raw1e=2 if i < 15 else 4,
+                ),
+            )
+            for i in range(30)
+        ]
+        self.assertEqual(compare_bands(rows), ["1E.1 (1→0)", "1E.2 (0→1)"])
+        rows[4][1]["raw1e"] = 0
+        self.assertEqual(compare_bands(rows), ["1E.2 (0→1)"])
+        del rows[3][1]["raw1e"]
+        self.assertEqual(compare_bands(rows), [])
+        self.assertIsNone(compare_bands(rows[:20]))
+        self.assertIsNone(compare_bands([(t, dict(d, mph=5)) for t, d in rows]))
+        self.assertIsNone(compare_bands([(t, dict(d, cool=100)) for t, d in rows]))
+
+    def test_extra_capture(self):
+        steps = (
+            HELLO
+            + selection("00 01 0d 11 1a 1c 35 33 38 10 29 2a 3a")
+            + [("f0", "ff0d0044180102030405060708090a"), STOP]
+        )
+        with ecu(steps) as port, Interface(port, ENGINE, frontier=True) as dev:
+            dev.initialize()
+            dev.monitor(mode=EXTRA)
+            data = dev.sample()
+            self.assertEqual(data["raw35"], 4)
+            self.assertEqual(data["raw3a"], 10)
+            self.assertEqual(len(data), 12)
+
+    def test_no_legacy_transmission_capture(self):
+        with ecu([INIT]) as port, Interface(port, ENGINE) as dev:
+            dev.initialize()
+            with self.assertRaises(ProtocolError):
+                dev.monitor(mode=TRANS)
 
 
 class Frontier(unittest.TestCase):
@@ -442,6 +508,77 @@ class Desktop(unittest.TestCase):
             w.start_demo()
             self.assertFalse(w.cards[2].isHidden())
 
+    def test_replay_exact_end(self):
+        w = self.w
+        run = w.history.start(LIVE, ENGINE)
+        w.history.add(run, 0, {"rpm": 850})
+        w.history.add(run, 29.5294, {"rpm": 862.5})
+        w.history.save()
+        w.refresh_history()
+        w.sessions.selectRow(0)
+        w.load()
+        w.tabs.setCurrentWidget(w.trans_page)
+        w.play.click()
+        w.slider.setValue(w.slider.maximum())
+        self.assertEqual(w.trans_plot.rows[-1], (29.5294, {"rpm": 862.5}))
+
+    def test_drivetrain_replay(self):
+        w = self.w
+        run = w.history.start(LIVE, ENGINE)
+        for i in range(30):
+            low = i < 15
+            w.history.add(run, i / 10, dict(
+                rpm=850 if low else 2000, mph=0, cool=170, tps=0.48,
+                raw13=0, raw1e=2 if low else 0, raw1f=0, raw21=1
+            ))
+        w.history.save()
+        w.refresh_history()
+        w.sessions.selectRow(0)
+        w.load()
+        w.tabs.setCurrentWidget(w.trans_page)
+        self.assertTrue(w.slider.isVisible())
+        self.assertFalse(w.connect.isVisible())
+        self.assertFalse(w.trans_start.isEnabled())
+        w.play.click()
+        w.slider.setValue(2900)
+        self.assertIn("1E.1 (1→0)", w.band_status.text())
+        w.bits.cellClicked.emit(1, 7)
+        self.assertEqual(w.trans_trace.currentText(), "Byte 1E • bit 1")
+        self.assertEqual(w.trans_plot.rows[-1][1]["bit"], 0)
+        w.slider.setValue(900)
+        self.assertEqual(w.trans_plot.rows[-1][1]["bit"], 1)
+        self.assertNotIn("1E.1", w.band_status.text())
+        w.tabs.setCurrentIndex(0)
+        self.assertTrue(w.connect.isVisible())
+        self.assertTrue(w.slider.isVisible())
+        w.stop.click()
+        self.assertEqual(w.modulebox.currentData(), ENGINE)
+
+    def test_drivetrain_tab(self):
+        w = self.w
+        steps = (
+            HELLO
+            + TRUCK_ID
+            + selection("00 01 0b 0d 08 13 1e 1f 21")
+            + [("f0", "ff09004400187d80021008"), STOP]
+        )
+        with ecu(steps) as port, patch("app.ports", return_value=[(port, "FTDI")]):
+            w.scan()
+            w.port.setCurrentIndex(1)
+            w.modulebox.setCurrentIndex(w.modulebox.findData(AUTO))
+            w.tabs.setCurrentWidget(w.trans_page)
+            w.trans_start.click()
+            self.wait_for(lambda: w.source == LIVE)
+            self.assertEqual(w.module, ENGINE)
+            self.assertEqual(w.live_id, 0xED)
+            self.assertEqual(w.bits.item(0, 9).text(), "80")
+            self.assertEqual(w.bits.item(0, 1).text(), "1")
+            w.trans_trace.setCurrentIndex(8)
+            self.assertEqual(w.trans_plot.rows[-1][1]["bit"], 1)
+            self.assertIn("—", w.gear_label.text())
+            self.wait_for(lambda: w.worker is None)
+            self.assertEqual(w.bits.item(0, 9).text(), "—")
+
     def test_frontier_live_session(self):
         w = self.w
         with (
@@ -506,7 +643,7 @@ class Desktop(unittest.TestCase):
         ):
             w.scan()
             w.port.setCurrentIndex(1)
-            w.modulebox.setCurrentText(AUTO)
+            w.modulebox.setCurrentIndex(w.modulebox.findData(AUTO))
             self.assertEqual(w.address.currentData(), 0xEA)
             self.assertFalse(w.id_layout.isEnabled())
             w.find_ecu.click()
@@ -588,7 +725,7 @@ class Desktop(unittest.TestCase):
 
     def test_demo_record_and_replay(self):
         w = self.w
-        w.modulebox.setCurrentText(AUTO)
+        w.modulebox.setCurrentIndex(w.modulebox.findData(AUTO))
         self.assertIn("tcc", w.plot.keys)
         w.rec.click()
         self.wait_for(lambda: len(list(w.history.rows(w.recording))) >= 3)

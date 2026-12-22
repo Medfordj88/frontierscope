@@ -34,19 +34,23 @@ from consult import (
     ADDRESSES,
     AUTO,
     ENGINE,
+    EXTRA,
     FORMATS,
     PROFILES,
     ROAD,
     SURVEY,
     SWITCHES,
     TIMINGS,
+    TRANS,
     Cancelled,
+    Channel,
     Interface,
     ProtocolError,
     demo,
     describe,
     ports,
 )
+from drivetrain import compare_bands, SWITCH_KEYS, bit_changes, gear_estimate
 from history import History
 from references import REFERENCES, URL, gate
 from visuals import COLORS, CSS, Card, LinkLights, Scope, clock
@@ -206,7 +210,7 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.5   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.6   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -238,11 +242,19 @@ class Window(QWidget):
                 self.rec,
             )
         )
-        self.modulebox = combo([ENGINE, AUTO])
-        self.modulebox.currentTextChanged.connect(self.switch)
+        self.modulebox = QComboBox()
+        self.modulebox.addItem(ENGINE, ENGINE)
+        self.modulebox.addItem("Legacy EA", AUTO)
+        self.modulebox.setToolTip(
+            "Use the Transmission tab for RL4R01A. Legacy EA is for separate controllers on other vehicles."
+        )
+        self.modulebox.setItemData(
+            1, "Legacy EA only. For RL4R01A use the Transmission tab.", Qt.ToolTipRole
+        )
+        self.modulebox.currentIndexChanged.connect(self.switch)
         self.address = QComboBox()
         self.address.setToolTip(
-            "Frontier uses ED. Other timing modes also offer EF. Transmission is a legacy profile for separate EA controllers."
+            "Frontier uses ED. Other timing modes also offer EF. Use the Transmission tab for your RL4R01A."
         )
         self.update_addresses()
         self.find_ecu = button("Find ECU", lambda: self.begin(job="find"))
@@ -262,7 +274,7 @@ class Window(QWidget):
         self.detector = QTimer(self)
         self.detector.timeout.connect(self.scan)
         self.detector.start(750)
-        self.mode = combo([ROAD, "RPM only", "All channels", SWITCHES])
+        self.mode = combo([ROAD, "RPM only", "All channels", SWITCHES, TRANS, EXTRA])
         self.connect = button("Connect", self.begin, "primary")
         layout.addLayout(
             line(
@@ -286,6 +298,8 @@ class Window(QWidget):
         self.build_reference()
         self.build_registers()
         self.build_mode6()
+        self.build_transmission()
+        layout.addWidget(self.timeline)
         self.foot = label("")
         self.foot.setWordWrap(True)
         layout.addWidget(self.foot)
@@ -293,6 +307,18 @@ class Window(QWidget):
         self.timer.timeout.connect(self.tick)
         self.timer.start(100)
         self.start_demo()
+        self.tabs.currentChanged.connect(self.change_tab)
+
+    def change_tab(self):
+        transmission = self.tabs.currentWidget() == self.trans_page
+        self.timeline.setVisible(transmission or self.tabs.currentIndex() == 0)
+        self.info.setText(
+            "Click a bit to plot it with RPM and speed."
+            if transmission else "Select up to three channels to graph. Hover to inspect values."
+        )
+        self.connect.setVisible(not transmission)
+        self.mode.setVisible(not transmission)
+        self.draw_transmission()
 
     def page(self, name):
         tab = QWidget()
@@ -327,7 +353,8 @@ class Window(QWidget):
         self.info = label(
             "Select up to three channels to graph. Hover to inspect values."
         )
-        l.addLayout(
+        self.timeline = QWidget()
+        self.timeline.setLayout(
             line(
                 label("Window"),
                 self.span,
@@ -443,6 +470,178 @@ class Window(QWidget):
             )
         )
 
+    def build_transmission(self):
+        layout = self.page("Transmission")
+        self.trans_page = layout.parentWidget()
+        self.trans_start = button("Start ED stream", self.start_transmission, "primary")
+        self.gear_label = label("Estimated gear   —", "status")
+        layout.addLayout(
+            line(
+                label("RL4R01A   /   Engine ED", "title"),
+                None,
+                self.gear_label,
+                label("TCC command   •   Unmapped"),
+                self.trans_start,
+            )
+        )
+        self.trans_plot = Scope()
+        self.trans_plot.keys = ["rpm", "mph", "tps"]
+        self.bits = table(["Byte", "7", "6", "5", "4", "3", "2", "1", "0", "Hex"])
+        self.bits.setSelectionMode(QAbstractItemView.NoSelection)
+        self.bits.setMinimumWidth(370)
+        self.bits.setMaximumHeight(166)
+        fill(self.bits, [[key[-2:].upper()] + ["—"] * 9 for key in SWITCH_KEYS])
+        side = QWidget()
+        detail = QVBoxLayout(side)
+        detail.setContentsMargins(0, 0, 0, 0)
+        detail.addWidget(label("Switch bytes   /   Bits 7 through 0", "title"))
+        detail.addWidget(self.bits)
+        self.bit_hint = label("")
+        self.bit_hint.setWordWrap(True)
+        detail.addWidget(self.bit_hint)
+        self.band_status = label("")
+        self.band_status.setWordWrap(True)
+        detail.addWidget(self.band_status)
+        detail.addStretch()
+        self.trans_trace = combo(
+            ["RPM / speed / throttle"]
+            + [
+                f"Byte {key[-2:].upper()} • bit {bit}"
+                for key in SWITCH_KEYS
+                for bit in range(8)
+            ]
+        )
+        self.trans_trace.addItem("RPM / speed / estimated gear")
+        detail.addWidget(self.trans_trace)
+        self.trans_trace.currentIndexChanged.connect(self.render)
+        self.bits.cellClicked.connect(self.choose_bit)
+        self.trans_plot.profile = {
+            **PROFILES[ENGINE],
+            "estimate": Channel("Estimated gear", "", (), 1, 0, 1, 4),
+            "bit": Channel("Selected bit", "", (), 1, 0, 0, 1),
+        }
+        area = line(self.trans_plot, side)
+        area.setStretch(0, 6)
+        area.setStretch(1, 4)
+        layout.addLayout(area, 1)
+        self.trans_note = label("")
+        self.trans_note.setWordWrap(True)
+        layout.addWidget(self.trans_note)
+        explain = label(
+            "Forward gear estimate uses stock 215/65R15 and 3.889 gearing above 15 mph. Shifts and converter slip can distort it. No measured gear, lockup or ATF temperature."
+        )
+        explain.setWordWrap(True)
+        layout.addWidget(explain)
+
+    def choose_bit(self, row, column):
+        if 1 <= column <= 8:
+            self.trans_trace.setCurrentIndex(1 + row * 8 + (8 - column))
+
+    def start_transmission(self):
+        if self.worker or self.recording or self.source == REPLAY:
+            return
+        self.modulebox.setCurrentText(ENGINE)
+        self.timing.setCurrentIndex(0)
+        self.id_layout.setCurrentText("Auto")
+        self.mode.setCurrentText(TRANS)
+        self.tabs.setCurrentWidget(self.trans_page)
+        self.begin()
+
+    def draw_transmission(self):
+        if self.tabs.currentWidget() != self.trans_page:
+            return
+        rows = self.plot.rows if self.module == ENGINE else []
+        d = rows[-1][1] if rows else {}
+        gear = gear_estimate(d)
+        self.gear_label.setText(
+            "Estimated gear   "
+            + ({1: "1st", 2: "2nd", 3: "3rd", 4: "4th / OD"}.get(gear, "—"))
+        )
+        self.trans_plot.span = self.plot.span
+        if rows:
+            start = rows[-1][0] - self.plot.span
+            rows = [row for row in rows if row[0] >= start]
+        choice = self.trans_trace.currentIndex() - 1
+        self.trans_plot.keys = ["rpm", "mph", "tps"]
+        self.trans_plot.rows = rows
+        changes = bit_changes(rows)
+        if choice == len(SWITCH_KEYS) * 8:
+            self.trans_plot.keys = ["rpm", "mph", "estimate"]
+            self.trans_plot.rows = [
+                (
+                    t,
+                    dict(sample, estimate=g)
+                    if (g := gear_estimate(sample))
+                    else sample,
+                )
+                for t, sample in rows
+            ]
+        elif choice >= 0:
+            key = SWITCH_KEYS[choice // 8]
+            bit = choice % 8
+            self.trans_plot.profile["bit"] = Channel(
+                f"{key[-2:].upper()} • bit {bit}", "", (), 1, 0, 0, 1
+            )
+            self.trans_plot.keys = ["rpm", "mph", "bit"]
+            self.trans_plot.rows = [
+                (
+                    t,
+                    dict(sample, bit=(int(sample[key]) >> bit) & 1)
+                    if key in sample
+                    else sample,
+                )
+                for t, sample in rows
+            ]
+        self.trans_plot.update()
+        for i, key in enumerate(SWITCH_KEYS):
+            value = int(d[key]) if key in d else None
+            self.bits.item(i, 9).setText(f"{value:02X}" if value is not None else "—")
+            for bit in range(8):
+                cell = self.bits.item(i, 8 - bit)
+                cell.setText(str((value >> bit) & 1) if value is not None else "—")
+                n = changes[key][bit]
+                cell.setForeground(QColor(COLORS[2] if n else "#b5c6d8"))
+                cell.setToolTip(f"{n} transitions in this graph window")
+        self.bit_hint.setText(
+            "Amber bits changed in the graph window. Hover for counts. Select a bit below to graph it alongside RPM and speed."
+            if any(k in d for k in SWITCH_KEYS)
+            else "No switch bytes in this sample. Use Start ED stream to capture them."
+        )
+        if self.module != ENGINE:
+            msg = "Legacy EA data excluded. Stop the current session and use Start ED stream."
+        elif self.source == DEMO:
+            msg = "Demo only. Select the USB port and use Start ED stream. Record saves the readings for later analysis."
+        elif self.source == REPLAY:
+            msg = "Replay. Pause or scrub below. Stop replay before starting a live session."
+        elif self.source == LIVE:
+            if self.worker and self.worker.job == TRANS:
+                msg = "Live ED stream. Review the recording when parked."
+            else:
+                msg = "Showing the current engine stream. To capture all switch bytes, click Stop and then Start ED stream."
+        elif self.worker:
+            msg = "Waiting for data from the engine controller…"
+        else:
+            msg = "Select your 14-pin adapter above, then use Start ED stream. This view does not query EA."
+        matches = compare_bands(rows) if any(k in d for k in SWITCH_KEYS) else None
+        if matches is None:
+            result = (
+                "Warm idle → 2,000 rpm   /   Waiting for stationary data in both ranges"
+            )
+        elif matches:
+            result = "Idle → 2,000 rpm   /   Correlation only   •   " + ", ".join(
+                matches[:3]
+            )
+            if len(matches) > 3:
+                result += f"   +{len(matches) - 3} more (hover)"
+        else:
+            result = "Idle → 2,000 rpm   /   No stable opposite bits found"
+        self.band_status.setText(result)
+        self.band_status.setToolTip(
+            ", ".join(matches or [])
+            or "Requires ≥1 second per band, speed zero and coolant above 158 °F. The TCC signal may be elsewhere."
+        )
+        self.trans_note.setText(msg)
+
     def build_mode6(self):
         layout = self.page("OBD-II")
         layout.addLayout(
@@ -510,6 +709,10 @@ class Window(QWidget):
         }
         labels.update(
             {
+                0x35: "Rear O₂ candidate",
+                0x33: "Calculated load candidate",
+                0x38: "Airflow candidate • scaling unknown",
+                0x10: "EGR temperature candidate",
                 0x11: "Intake air temperature",
                 0x1A: "A/F alpha",
                 0x1C: "A/F self-learning",
@@ -826,6 +1029,7 @@ class Window(QWidget):
     def controls(self):
         busy = self.worker is not None
         playing = self.source == REPLAY
+        self.trans_start.setEnabled(not busy and not playing and not self.recording)
         for w in (
             self.port,
             self.refresh,
@@ -886,11 +1090,12 @@ class Window(QWidget):
         for addr in ADDRESSES[self.module]:
             self.address.addItem(f"ID {addr:02X}", addr)
 
-    def switch(self, s):
+    def switch(self, index):
+        s = self.modulebox.itemData(index)
         self.module = s
         self.mode.clear()
         self.mode.addItems(
-            [ROAD, "RPM only", "All channels", SWITCHES]
+            [ROAD, "RPM only", "All channels", SWITCHES, TRANS, EXTRA]
             if s == ENGINE
             else ["All channels", "RPM only"]
         )
@@ -920,6 +1125,15 @@ class Window(QWidget):
     def begin(self, checked=False, job=None):
         if self.worker or self.recording:
             return
+        if (
+            not job
+            and self.mode.currentText() in (TRANS, EXTRA)
+            and not self.is_frontier()
+        ):
+            self.foot.setText(
+                "Choose Frontier timing under Serial log to use this mode."
+            )
+            return
         if not self.port.currentData():
             self.scan()
             self.foot.setText(
@@ -937,9 +1151,21 @@ class Window(QWidget):
             self.id_result.setText("Searching…")
         elif job == "codes":
             self.result.setPlainText("Reading " + self.module + "…")
+        elif self.mode.currentText() == TRANS:
+            self.tabs.setCurrentWidget(self.trans_page)
         else:
             self.tabs.setCurrentIndex(0)
         self.configure()
+        if not job and self.mode.currentText() in (TRANS, EXTRA):
+            keys = (
+                ("rpm", "mph", "tps", "raw13")
+                if self.mode.currentText() == TRANS
+                else ("rpm", "raw35", "raw33", "raw38")
+            )
+            for card, key in zip(self.cards, keys):
+                card.configure(self.profile, key)
+            self.plot.keys = list(keys[:3])
+            self.colors()
         if not job and self.mode.currentText() == ROAD:
             self.road_view()
         if not job and self.mode.currentText() == SWITCHES:
@@ -969,6 +1195,7 @@ class Window(QWidget):
         self.worker.finished.connect(self.finished)
         self.foot.setText("Waiting for " + self.module + " handshake…")
         self.controls()
+        self.draw_transmission()
         self.worker.start()
 
     def receive(self, rows, trace):
@@ -1048,6 +1275,7 @@ class Window(QWidget):
         end = self.rows[-1][0] if self.rows else 0
         self.plot.rows = [r for r in self.rows if r[0] >= end - 61]
         self.plot.update()
+        self.draw_transmission()
         if not self.rows:
             self.time.setText("")
         elif self.source == REPLAY:
@@ -1129,7 +1357,7 @@ class Window(QWidget):
         self.replay, _, src, self.module, self.duration, _, _ = sel[0]
         self.replay_label = f"REPLAY  /  {src.upper()}  #{self.replay}"
         self.source = REPLAY
-        self.modulebox.setCurrentText(self.module)
+        self.modulebox.setCurrentIndex(self.modulebox.findData(self.module))
         self.configure()
         if src == "Capture 4S021":
             self.span.setCurrentText("10 s")
@@ -1144,7 +1372,12 @@ class Window(QWidget):
         self.tabs.setCurrentIndex(0)
 
     def seek(self, ms):
-        self.pos = min(ms / 1000, self.duration)
+        # The slider rounds to milliseconds, but SQLite holds fractional ms.
+        # At the right edge include the final sample even when it rounded down.
+        self.pos = (
+            self.duration if ms >= self.slider.maximum()
+            else min(ms / 1000, self.duration)
+        )
         self.origin = monotonic() - self.pos
         self.rows.clear()
         self.rows.extend(
