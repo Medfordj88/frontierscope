@@ -530,6 +530,90 @@ class Desktop(unittest.TestCase):
             self.assertIn("Could not read", w.foot.text())
             self.assertEqual(len(w.index), 1)
 
+    def test_tire_dialog_and_restart(self):
+        from tires import TireDialog
+
+        w = self.w
+        self.assertTrue(w.tire_button.isVisible())
+        with patch("app.Interface", side_effect=AssertionError("No vehicle I/O")):
+
+            def change(d):
+                d.current.setText("bad")
+                self.assertFalse(d.apply.isEnabled())
+                self.assertEqual(d.values[2][1].text(), "—")
+                d.original.setText("P215/65R15")
+                d.current.setText("2057015")
+                self.assertEqual(d.values[2][1].text(), "60.7 mph")
+                d.apply.click()
+                return d.result()
+
+            with patch.object(TireDialog, "exec", change):
+                w.tire_button.click()
+            self.assertIn("+1.14%", w.tire_button.text())
+            self.assertEqual(w.cards[1].combo.currentData(), "tire_mph")
+            self.assertIn("mph", w.profile)
+            self.assertIn("tire_mph", w.plot.keys)
+            self.assertNotIn("tire_mph", PROFILES[ENGINE])
+            self.assertNotIn("tire_mph", w.rows[-1][1])
+            self.assertAlmostEqual(
+                w.plot.rows[-1][1]["tire_mph"], w.rows[-1][1]["mph"] * 668 / 660.5
+            )
+            with patch.object(TireDialog, "exec", return_value=0):
+                w.tire_button.click()
+            self.assertTrue(w.tires.enabled)
+            other = Window(Path(self.tmp.name))
+            try:
+                self.assertEqual(other.tires, w.tires)
+                self.assertIn("tire_mph", other.plot.keys)
+
+                def disable(d):
+                    d.original.setText("235/75R15")
+                    d.current.setText("31x10.50R15")
+                    d.disable.click()
+                    return d.result()
+
+                with patch.object(TireDialog, "exec", disable):
+                    other.edit_tires()
+                self.assertFalse(other.tires.enabled)
+                self.assertEqual(other.tires.current.size, "31x10.5R15")
+                self.assertEqual(other.tires.original.size, "235/75R15")
+                self.assertNotIn("tire_mph", other.profile)
+                self.assertEqual(other.cards[1].combo.currentData(), "mph")
+            finally:
+                other.close()
+
+    def test_tire_record_and_replay(self):
+        from tires import Tire, Correction
+
+        w = self.w
+        w.record()
+        run = w.recording
+        c = Correction(Tire.parse("215/65R15"), Tire.parse("31x10.5R15"), True)
+        w.set_tires(c)
+        self.assertEqual(run, w.recording)
+        w.append([(w.recstart + 1, dict(mph=60, rpm=2000))])
+        w.record()
+        self.assertEqual(list(w.history.rows(run))[-1][1], dict(mph=60, rpm=2000))
+        w.sessions.selectRow(0)
+        w.load()
+        w.pause()
+        w.slider.setValue(1000)
+        w.toggle(list(w.profile).index("tire_mph"), 0)
+        w.toggle(list(w.profile).index("tire_mph"), 0)
+        self.assertAlmostEqual(w.plot.rows[-1][1]["tire_mph"], 60 * c.ratio)
+        w.tabs.setCurrentWidget(w.trans_page)
+        self.assertFalse(w.tire_button.isVisible())
+        self.assertEqual(w.trans_plot.rows[-1][1], dict(mph=60, rpm=2000))
+        w.tabs.setCurrentIndex(0)
+        w.set_tires(Correction(c.current, c.original, True))
+        self.assertTrue(w.paused)
+        self.assertEqual(w.pos, 1)
+        self.assertAlmostEqual(w.plot.rows[-1][1]["tire_mph"], 60 / c.ratio)
+        w.stop.click()
+        w.modulebox.setCurrentIndex(w.modulebox.findData(AUTO))
+        self.assertNotIn("tire_mph", w.profile)
+        self.assertFalse(w.tire_button.isVisible())
+
     def test_active_cycle_and_csv(self):
         w = self.w
         panel = w.active

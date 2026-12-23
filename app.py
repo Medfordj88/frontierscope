@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 import review
 import mode6
 import truck_run
+from tires import TireDialog, Correction
 from consult import (
     ADDRESSES,
     AUTO,
@@ -385,7 +386,8 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.9   •   2000 Frontier XE")
+        self.tires = Correction.load(self.settings)
+        self.setWindowTitle("FrontierScope 0.10   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -497,6 +499,9 @@ class Window(QWidget):
             or self.tabs.currentIndex() == 0
             or (discovery and self.source == REPLAY)
         )
+        self.tire_button.setVisible(
+            self.tabs.currentIndex() == 0 and self.module == ENGINE
+        )
         self.lab.refresh()
         self.info.setText(
             "Click a bit to plot it with RPM and speed."
@@ -524,7 +529,7 @@ class Window(QWidget):
             )
         elif self.foot.text().startswith("Offline workspace"):
             self.hint()
-        self.draw_transmission()
+        self.render()
 
     def page(self, name):
         tab = QWidget()
@@ -559,11 +564,13 @@ class Window(QWidget):
         self.info = label(
             "Select up to three channels to graph. Hover to inspect values."
         )
+        self.tire_button = button("Tire size", self.edit_tires)
         self.timeline = QWidget()
         self.timeline.setLayout(
             line(
                 label("Window"),
                 self.span,
+                self.tire_button,
                 self.info,
                 self.play,
                 self.slider,
@@ -829,7 +836,7 @@ class Window(QWidget):
     def draw_transmission(self):
         if self.tabs.currentWidget() != self.trans_page:
             return
-        rows = self.plot.rows if self.module == ENGINE else []
+        rows = self.monitor_rows if self.module == ENGINE else []
         d = rows[-1][1] if rows else {}
         gear = gear_estimate(d)
         self.gear_label.setText(
@@ -1050,7 +1057,7 @@ class Window(QWidget):
             self.storage_error(exc)
 
     def road_view(self):
-        self.plot.keys = ["rpm", "mph"]
+        self.plot.keys = ["rpm", self.monitor_speed]
         self.colors()
         for card, key in zip(self.cards, self.plot.keys):
             card.configure(self.profile, key)
@@ -1250,31 +1257,95 @@ class Window(QWidget):
             self.module + " controller replied to the DDL1 handshake.",
         )
 
+    @property
+    def monitor_speed(self):
+        return "tire_mph" if self.module == ENGINE and self.tires.enabled else "mph"
+
+    def edit_tires(self):
+        editor = TireDialog(self, self.tires)
+        if editor.exec() == QDialog.Accepted:
+            self.set_tires(editor.setting)
+        editor.deleteLater()
+
+    def set_tires(self, setting):
+        old = self.monitor_speed
+        self.tires = setting
+        setting.save(self.settings)
+
+        # Keep a live connection, custom gauges, zoom and replay position intact.
+        def convert(key):
+            return self.monitor_speed if key == old else key
+
+        gauges = [convert(c.combo.currentData()) for c in self.cards]
+        signals = list(dict.fromkeys(convert(k) for k in self.plot.keys))
+        self.populate_monitor(gauges, signals)
+        self.render()
+
+    def preference(self, key):
+        # Persist an explicit choice of unscaled speed in the corrected view.
+        if key == "mph" and self.monitor_speed == "tire_mph":
+            return "ecu_mph"
+        return "mph" if key == "tire_mph" else key
+
     def configure(self):
         self.clear_sample()
-        profile = self.profile = PROFILES[self.module]
-        self.plot.profile = profile
-        keys = list(profile)
-        for i, c in enumerate(self.cards):
-            c.show()
-            k = self.settings.value(self.module + str(i), keys[i])
-            c.configure(profile, k if k in profile else keys[i])
+
+        def resolve(key):
+            if key == "mph":
+                return self.monitor_speed
+            if key == "ecu_mph":
+                return "mph"
+            return key
+
+        keys = list(PROFILES[self.module])
+        cards = [
+            resolve(self.settings.value(self.module + str(i), keys[i]))
+            for i in range(len(self.cards))
+        ]
         default = ["rpm", "mph", "tcc" if self.module == AUTO else "tps"]
-        self.plot.keys = [
-            k
-            for k in self.settings.value(self.module + "plot", ",".join(default)).split(
-                ","
-            )
-            if k in profile
-        ][:3]
-        fill(self.channels, [["", ch.label, "—", ch.unit] for ch in profile.values()])
-        self.colors()
+        signals = self.settings.value(self.module + "plot", ",".join(default)).split(
+            ","
+        )
+        for card in self.cards:
+            card.show()
+        self.populate_monitor(cards, [resolve(key) for key in signals])
         self.rows.clear()
         self.render()
 
+    def populate_monitor(self, cards, signals):
+        source = PROFILES[self.module]
+        profile = {}
+        for k, ch in source.items():
+            profile[k] = ch
+            if k == "mph" and self.monitor_speed == "tire_mph":
+                profile["tire_mph"] = Channel(
+                    "Tire estimate", "mph", (), 1, 0, 0, 120, 1
+                )
+        self.profile = self.plot.profile = profile
+        self.tire_button.setVisible(
+            self.tabs.currentIndex() == 0 and self.module == ENGINE
+        )
+        self.tire_button.setText(
+            f"Tire size  {100 * (self.tires.ratio - 1):+.2f}%"
+            if self.tires.enabled
+            else "Tire size"
+        )
+        self.tire_button.setToolTip(
+            f"{self.tires.original.size} → {self.tires.current.size}  •  Monitor only"
+            if self.tires.enabled
+            else "Edit original and current tires. Speed correction is off."
+        )
+        for c, key, fallback in zip(self.cards, cards, source):
+            c.configure(profile, key if key in profile else fallback)
+        self.plot.keys = list(dict.fromkeys(k for k in signals if k in profile))[:3]
+        fill(self.channels, [["", ch.label, "—", ch.unit] for ch in profile.values()])
+        self.colors()
+
     def remember(self):
         for i, c in enumerate(self.cards):
-            self.settings.setValue(self.module + str(i), c.combo.currentData())
+            self.settings.setValue(
+                self.module + str(i), self.preference(c.combo.currentData())
+            )
 
     def colors(self):
         for i, k in enumerate(self.profile):
@@ -1299,8 +1370,11 @@ class Window(QWidget):
                 "Three channels selected. Click a colored dot to free a slot."
             )
             return
-        self.settings.setValue(self.module + "plot", ",".join(keys))
+        self.settings.setValue(
+            self.module + "plot", ",".join(self.preference(k) for k in keys)
+        )
         self.colors()
+        self.render()
         self.hint()
 
     def scale(self, s):
@@ -1468,7 +1542,7 @@ class Window(QWidget):
         self.configure()
         if not job and self.mode.currentText() in (TRANS, EXTRA):
             keys = (
-                ("rpm", "mph", "tps", "raw13")
+                ("rpm", self.monitor_speed, "tps", "raw13")
                 if self.mode.currentText() == TRANS
                 else ("rpm", "raw35", "raw33", "raw38")
             )
@@ -1578,14 +1652,22 @@ class Window(QWidget):
         self.render()
 
     def render(self):
-        d = self.rows[-1][1] if self.rows else {}
+        raw = self.rows[-1][1] if self.rows else {}
+        d = self.tires.display(raw) if self.module == ENGINE else raw
         for c in self.cards:
             c.data = d
             c.update()
         for i, (k, ch) in enumerate(self.profile.items()):
             self.channels.item(i, 2).setText(ch.fmt(d.get(k)))
         end = self.rows[-1][0] if self.rows else 0
-        self.plot.rows = [r for r in self.rows if r[0] >= end - 61]
+        self.monitor_rows = [r for r in self.rows if r[0] >= end - 61]
+        self.plot.rows = self.monitor_rows
+        if "tire_mph" in self.plot.keys and self.tabs.currentIndex() == 0:
+            self.plot.rows = [
+                (t, self.tires.display(sample))
+                for t, sample in self.monitor_rows
+                if t >= end - self.plot.span
+            ]
         self.plot.update()
         self.draw_transmission()
         if not self.rows:
@@ -1595,7 +1677,9 @@ class Window(QWidget):
         elif self.recording:
             self.time.setText("●  Recording   " + clock(max(0, end - self.recstart)))
         else:
-            self.time.setText(f"{len(d)} channels    /    " + clock(end - self.origin))
+            self.time.setText(
+                f"{len(raw)} channels    /    " + clock(end - self.origin)
+            )
 
     def tick(self):
         now = monotonic()

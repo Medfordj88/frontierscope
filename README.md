@@ -1,6 +1,16 @@
-# FrontierScope 0.9 • Zorin Linux preview
+# FrontierScope 0.10 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## Editable tire sizes
+
+In Monitor, choose Tire size next to the graph window selector. Both fields are editable. The original is the tire size used for speed calibration. The current entry is the fitted tire size. The initial preview uses the Frontier door label (215/65R15) and 205/70R15. Correction starts off.
+
+1. Enter the full sidewall sizes. The editor accepts 205/70R15, 2057015 and flotation sizes such as 31x10.50R15. Compare diameters and the estimated speeds in the preview.
+2. Choose Save & apply to use the estimate in Monitor. Choose Save sizes only to keep the sizes without enabling correction. When active, Save & turn off restores the original reading. Cancel discards unsaved edits. Preferences stay in display.ini on this computer.
+3. Road speed is the unscaled ECU reading. Tire estimate multiplies that reading by the ratio of current to original nominal diameter. Use the channel list to plot either or both. The button shows the percentage while active. Older recordings use the current setting during playback, so check the fitted size for the date of the recording.
+
+The estimate assumes the original speed calibration is still in use. Tire load and wear can affect the rolling distance. The dashboard, odometer, ECU, saved CSV samples, gear estimates and transmission analysis stay unchanged. See the [DataScan manual, page 6](https://www.nisscan.com/NDSI/download/Nissan_Datascan_User_Manual_1.0.pdf#page=6) and [Nissan EC-303](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=303).
 
 ## Active Tests • offline only
 
@@ -173,7 +183,7 @@ To update from an earlier version, close the older app and run the installer fro
 2. Select Engine → ID ED → Find ECU. The serial log should show an ED acknowledgement of 12. The D0 read should return 32 payload bytes with suffix 4S021 for the captured ECU. The displayed 23710 prefix is inferred. The app closes the port after identification.
 3. Choose RPM + speed → Connect. Both readings should be zero with a stationary truck and engine off. Stop and save the serial log. If identification failed after a successful handshake, RPM only skips identification. Use the Registers tab separately to compare support.
 4. All channels keeps the original ten generic engine conversions. Switch bytes shows four raw registers along with RPM. Label and scaling checks are still needed, especially for any switch or solenoid meaning. Dashes mean no value. The optional Transmission profile is for other Nissan setups with a separate EA controller. EA did not respond here. No gear, converter slip or ATF temperature is inferred for this RL4R01A.
-5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No live active tests, fault clearing, airbag requests, ECU programming or tire-size changes are implemented.
+5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No live active tests, fault clearing, airbag requests, ECU programming or vehicle tire calibration writes are implemented.
 
 ### Terminal checks
 
