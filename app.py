@@ -1,3 +1,4 @@
+import csv
 import os
 import sqlite3
 import sys
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -28,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import review
 import mode6
 import truck_run
 from consult import (
@@ -114,6 +117,176 @@ def fill(w, rows):
     for i, row in enumerate(rows):
         for j, x in enumerate(row):
             w.setItem(i, j, QTableWidgetItem(str(x)))
+
+
+class ReviewTask(QThread):
+    """Keep SQLite and file processing off the display thread."""
+
+    def __init__(self, folder, action, arg):
+        super().__init__()
+        self.path = folder / "sessions.sqlite"
+        self.action = action
+        self.arg = arg
+        self.error = None
+        self.result = None
+
+    def run(self):
+        try:
+            h = History(self.path)
+            try:
+                fresh = True
+                if self.action == "import":
+                    run, fresh = review.import_csv(h, self.arg)
+                elif self.action == "demo":
+                    run = review.demo_run(h)
+                else:
+                    run = self.arg
+                self.result = run, fresh, review.analyze(h.rows(run))
+            finally:
+                h.db.close()
+        except (sqlite3.Error, OSError, ValueError, csv.Error) as exc:
+            self.error = str(exc)
+
+
+class DriveReview(QDialog):
+    def __init__(self, owner, session, result):
+        super().__init__(owner)
+        self.setWindowTitle("FrontierScope   /   Drive review")
+        self.resize(865, 510)
+        self.result = result
+        self.run, _, self.source, *_ = session
+        self.jump = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(11)
+        layout.addLayout(
+            line(
+                label(f"Review   /   #{self.run}   •   {self.source}", "title"),
+                None,
+                label(
+                    f"{result.samples:,} samples   •   {result.duration:,.2f} s   •   {len(result.stats)} channels"
+                ),
+            )
+        )
+        layout.addWidget(
+            label(
+                f"{result.gaps} gaps over 250 ms   •   Longest interval {result.longest * 1000:,.0f} ms   •   Switch bytes present {sum(k in result.stats for k in SWITCH_KEYS)} of 4"
+            )
+        )
+        explanation = label(result.explanation(), "")
+        explanation.setWordWrap(True)
+        layout.addWidget(explanation)
+        self.pages = QTabWidget()
+        layout.addWidget(self.pages)
+        self.sections = [
+            (
+                "RPM events",
+                [
+                    "Time (s)",
+                    "Direction",
+                    "Ref.",
+                    "mph",
+                    "From rpm",
+                    "To rpm",
+                    "Stable bit changes",
+                ],
+                [e.cells() for e in result.events],
+            ),
+            (
+                "Bit matches",
+                ["Bit", "Changed", "Events", "High toward", "Low toward"],
+                result.rankings(),
+            ),
+            (
+                "Channels",
+                [
+                    "Channel",
+                    "Unit",
+                    "Minimum",
+                    "Mean",
+                    "Maximum",
+                    "Readings",
+                    "Missing",
+                ],
+                result.channels(),
+            ),
+        ]
+        for title, headers, rows in self.sections:
+            grid = table(headers)
+            grid.setSelectionMode(QAbstractItemView.SingleSelection)
+            fill(grid, rows)
+            for i, row in enumerate(rows):
+                grid.item(i, len(row) - 1).setToolTip(str(row[-1]))
+            self.pages.addTab(grid, f"{title}  ({len(rows)})")
+        self.events = self.pages.widget(0)
+        self.events.cellDoubleClicked.connect(lambda *_: self.open_event())
+        self.help = label("")
+        self.help.setWordWrap(True)
+        layout.addWidget(self.help)
+        self.jump_button = button("Replay event", self.open_event, "primary")
+        layout.addLayout(
+            line(
+                button("Export review", self.export_report),
+                None,
+                button("Close", self.reject),
+                self.jump_button,
+            )
+        )
+        self.pages.currentChanged.connect(self.show_help)
+        if result.events:
+            self.events.selectRow(0)
+        else:
+            self.pages.setCurrentIndex(2)
+        self.show_help()
+
+    def show_help(self):
+        index = self.pages.currentIndex()
+        self.jump_button.setEnabled(index == 0 and bool(self.result.events))
+        info = [
+            "Estimates only. RPM cannot confirm converter lockup. Replay highlights the step and plots the highest-ranked changing bit when available.",
+            "Counts show the bit state on the side closer to the RPM reference. Only stable changes count. Coincidence does not identify a solenoid.",
+            "Only populated channels appear. Missing cells stay blank in recordings. Raw values are decimal bytes.",
+        ][index]
+        if "demo" in self.source.lower():
+            info = "SIMULATION   /   " + info
+        self.help.setText(info)
+
+    def open_event(self):
+        i = self.events.currentRow()
+        if i >= 0:
+            self.jump = self.result.events[i]
+            self.accept()
+
+    def export_report(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export review", f"Review-{self.run}.csv", "CSV (*.csv)"
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8", newline="") as file:
+                writer = csv.writer(file)
+                writer.writerow(
+                    [
+                        "FrontierScope review",
+                        self.run,
+                        self.source,
+                        "Estimated RPM events only. TCC unverified.",
+                    ]
+                )
+                writer.writerow(
+                    ["Samples", "Seconds", "Gaps over 250 ms", "Longest interval (s)"]
+                )
+                r = self.result
+                writer.writerow([r.samples, r.duration, r.gaps, round(r.longest, 5)])
+                writer.writerow([r.explanation()])
+                for title, headers, rows in self.sections:
+                    writer.writerow([])
+                    writer.writerow([title])
+                    writer.writerow(headers)
+                    writer.writerows(rows)
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot export review", str(exc))
 
 
 class Reader(QThread):
@@ -211,7 +384,7 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.7   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.8   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -399,17 +572,87 @@ class Window(QWidget):
             )
         )
 
+    def review_session(self, action="review"):
+        if self.worker or self.recording or self.lab.test or self.lab.server:
+            self.foot.setText("Finish the active session first.")
+            return
+        arg = None
+        if action == "import":
+            arg, _ = QFileDialog.getOpenFileName(
+                self, "Import FrontierScope engine recording", "", "CSV (*.csv)"
+            )
+            if not arg:
+                return
+        elif action == "review":
+            selected = self.selected()
+            if not selected:
+                return
+            if selected[0][3] != ENGINE:
+                self.foot.setText("Review requires an engine recording.")
+                return
+            arg = selected[0][0]
+        task = ReviewTask(self.folder, action, arg)
+        wait = QDialog(self)
+        wait.setWindowTitle("FrontierScope")
+        wait.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        QVBoxLayout(wait).addWidget(label("Reading session and checking RPM changes…"))
+        # Escape must not close the modal progress display while SQLite is busy.
+        wait.reject = lambda: None
+        task.finished.connect(wait.accept, Qt.QueuedConnection)
+        task.start()
+        wait.exec()
+        task.wait()
+        wait.deleteLater()
+        if task.result is None:
+            self.foot.setText(
+                "Could not read recording • " + (task.error or "Check the file.")
+            )
+            return
+        run, fresh, result = task.result
+        self.refresh_history()
+        i = next(i for i, row in enumerate(self.index) if row[0] == run)
+        self.sessions.clearSelection()
+        self.sessions.selectRow(i)
+        if action == "import":
+            self.foot.setText(
+                f"Imported as #{run}."
+                if fresh
+                else f"Already imported. Reopened #{run}."
+            )
+        dlg = DriveReview(self, self.index[i], result)
+        dlg.exec()
+        event = dlg.jump
+        dlg.deleteLater()
+        if event:
+            self.load()
+            self.pause()
+            self.span.setCurrentText("10 s")
+            self.trans_plot.marker = event.time
+            trace = 0
+            for name, *_ in result.rankings():
+                if name in event.changes:
+                    reg, bit = name.split(".")
+                    trace = 1 + SWITCH_KEYS.index("raw" + reg.lower()) * 8 + int(bit)
+                    break
+            self.trans_trace.setCurrentIndex(trace)
+            self.tabs.setCurrentWidget(self.trans_page)
+            self.slider.setValue(round((event.time + 2) * 1000))
+            self.foot.setText(
+                f"Estimated RPM event at {event.time:.2f} s   •   {event.direction} {event.reference} reference   •   TCC unverified"
+            )
+
     def build_history(self):
         l = self.page("Recordings")
         l.addLayout(
             line(
                 label("Session history", "title"),
                 None,
-                button("Load truck run", self.truck_replay),
+                button("Import CSV", lambda: self.review_session("import")),
                 button("Add note", self.note),
                 button("Compare two", self.compare),
                 button("Export CSV", self.export),
-                button("Replay", self.load, "primary"),
+                button("Replay", self.load),
+                button("Review", lambda: self.review_session(), "primary"),
             )
         )
         self.sessions = table(
@@ -418,9 +661,12 @@ class Window(QWidget):
         self.sessions.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.sessions.cellDoubleClicked.connect(lambda *_: self.load())
         l.addWidget(self.sessions)
-        l.addWidget(
-            label(
-                "Double-click to replay. Ctrl-click two recordings of the same module to compare minimum, mean and maximum values."
+        l.addLayout(
+            line(
+                label("Double-click to replay. Ctrl-click two sessions to compare."),
+                None,
+                button("Load truck run", self.truck_replay),
+                button("Demo drive", lambda: self.review_session("demo")),
             )
         )
         self.refresh_history()
@@ -567,6 +813,8 @@ class Window(QWidget):
             "Estimated gear   "
             + ({1: "1st", 2: "2nd", 3: "3rd", 4: "4th / OD"}.get(gear, "—"))
         )
+        if self.source != REPLAY:
+            self.trans_plot.marker = None
         self.trans_plot.span = self.plot.span
         if rows:
             start = rows[-1][0] - self.plot.span
@@ -846,10 +1094,13 @@ class Window(QWidget):
             self.module != ENGINE
             or not self.rows
             or self.source == DEMO
-            or (self.source == REPLAY and "DEMO" in self.replay_label)
+            or (
+                self.source == REPLAY
+                and ("DEMO" in self.replay_label or "UNKNOWN" in self.replay_label)
+            )
         ):
             self.context.setText(
-                "Use a live engine reading or a recorded DDL1 engine session. Simulated readings are excluded."
+                "Use a live engine reading or a recorded DDL1 engine session. Simulated and unknown sources are excluded."
             )
             return
         mode = self.condition.currentText()
@@ -1137,6 +1388,7 @@ class Window(QWidget):
     def start_demo(self):
         self.source = DEMO
         self.replay = None
+        self.trans_plot.marker = None
         self.origin = monotonic()
         self.configure()
         self.rows.extend(
@@ -1172,6 +1424,7 @@ class Window(QWidget):
             )
             return
         self.replay = None
+        self.trans_plot.marker = None
         self.source = job or "wait"
         self.discovery = ""
         if job == "survey":
@@ -1275,6 +1528,7 @@ class Window(QWidget):
             self.foot.setText("Stopping interface…")
             return
         self.replay = None
+        self.trans_plot.marker = None
         self.source = None
         self.clear_sample()
         self.rows.clear()
@@ -1386,6 +1640,7 @@ class Window(QWidget):
         if not sel:
             return
         self.replay, _, src, self.module, self.duration, _, _ = sel[0]
+        self.trans_plot.marker = None
         self.replay_label = f"REPLAY  /  {src.upper()}  #{self.replay}"
         self.source = REPLAY
         self.modulebox.setCurrentIndex(self.modulebox.findData(self.module))

@@ -326,7 +326,7 @@ class Discovery(QWidget):
             return
         self.source_id = identity
         self.source_name = (
-            f"Replay #{w.replay}"
+            w.replay_label
             if replay
             else "ED capture"
             if w.live_id == 0xED

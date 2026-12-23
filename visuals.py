@@ -81,6 +81,7 @@ class Scope(QWidget):
         self.keys = []
         self.rows = []
         self.span = 30
+        self.marker = None
         self.pointer = None
         self.setMouseTracking(True)
 
@@ -110,7 +111,7 @@ class Scope(QWidget):
             p.drawText(
                 int(x) - 15,
                 h - 15,
-                f"{-self.span * (6 - i) / 6:g}s" if i < 6 else "now",
+                f"{round(-self.span * (6 - i) / 6, 1):g}s" if i < 6 else "now",
             )
         for i in range(5):
             y = top + (bottom - top) * i / 4
@@ -127,6 +128,10 @@ class Scope(QWidget):
         end = self.rows[-1][0]
         start = end - self.span
         rows = [r for r in self.rows if r[0] >= start]
+        if self.marker is not None and start <= self.marker <= end:
+            x = left + (self.marker - start) / self.span * span
+            p.setPen(QPen(QColor(COLORS[3]), 1.5, Qt.DashLine))
+            p.drawLine(QPointF(x, top), QPointF(x, bottom))
         cursor = rows[-1]
         if self.pointer is not None:
             target = start + (self.pointer - left) / span * self.span

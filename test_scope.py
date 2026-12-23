@@ -469,6 +469,67 @@ class Desktop(unittest.TestCase):
             if monotonic() - start > 6:
                 self.fail(self.w.foot.text())
 
+    def test_review_jump_and_export(self):
+        from app import DriveReview
+
+        w = self.w
+        w.tabs.setCurrentIndex(2)
+        path = Path(self.tmp.name) / "report.csv"
+
+        def select(dialog):
+            self.assertEqual(dialog.events.rowCount(), 4)
+            self.assertTrue(dialog.jump_button.isEnabled())
+            dialog.export_report()
+            dialog.open_event()
+
+        with (
+            patch.object(DriveReview, "exec", select),
+            patch("app.QFileDialog.getSaveFileName", return_value=(str(path), "")),
+            patch("app.Interface", side_effect=AssertionError("Real interface opened")),
+        ):
+            w.review_session("demo")
+        report = path.read_text()
+        self.assertIn("Demo drive", report)
+        self.assertIn("21.2", report)
+        self.assertTrue(w.paused)
+        self.assertIn("DEMO", w.replay_label)
+        self.assertIs(w.tabs.currentWidget(), w.trans_page)
+        self.assertEqual(w.trans_trace.currentText(), "Byte 21 • bit 2")
+        self.assertAlmostEqual(w.pos, w.trans_plot.marker + 2)
+        w.tabs.setCurrentWidget(w.lab)
+        w.lab.on.click()
+        self.assertIn("DEMO", w.lab.source_name)
+        w.disconnect()
+        self.assertIsNone(w.trans_plot.marker)
+
+    def test_review_import_older_session(self):
+        from app import DriveReview
+
+        w = self.w
+        w.tabs.setCurrentIndex(2)
+        path = Path(self.tmp.name) / "legacy.csv"
+        path.write_text(
+            "session,source,module,seconds,Engine speed [rpm],Road speed [mph],Register 13 [raw]\n1,DDL1,Engine,0,850,0,\n"
+        )
+
+        def check(dialog):
+            self.assertEqual(dialog.pages.currentIndex(), 2)
+            self.assertFalse(dialog.jump_button.isEnabled())
+
+        with (
+            patch.object(DriveReview, "exec", check),
+            patch("app.QFileDialog.getOpenFileName", return_value=(str(path), "")),
+        ):
+            w.review_session("import")
+            w.review_session("import")
+            self.assertIn("Already imported", w.foot.text())
+            self.assertEqual(len(w.index), 1)
+            w.review_session()
+            path.write_text("garbage")
+            w.review_session("import")
+            self.assertIn("Could not read", w.foot.text())
+            self.assertEqual(len(w.index), 1)
+
     def test_discovery_indoor(self):
         w = self.w
         lab = w.lab

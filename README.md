@@ -1,6 +1,22 @@
-# FrontierScope 0.7 • Zorin Linux preview
+# FrontierScope 0.8 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## Review recordings offline
+
+Run `bash install.sh` from the extracted folder with FrontierScope closed. Existing recordings stay in place. The following features work without a cable.
+
+1. Open Recordings → Demo drive. The simulated 30-second run has four RPM changes. Open Bit matches to see the injected switch at 21.2. This number has no known significance on your truck.
+2. Select an RPM event and click Replay event. The Transmission graph pauses two seconds after the step or at the end of the recording. The purple dashed line marks the approximate crossing. The graph automatically shows the highest-ranked bit that changed at this event, if one is available. The selector lets you switch back to throttle or any other recorded bit.
+3. Select a saved engine session and click Review. For an older FrontierScope engine export, use Import CSV. The importer creates a local recording using import time and preserves the elapsed time and source label. Blank cells stay missing. Reimporting the identical file opens its previous import. This check does not compare the file with sessions originally recorded in the app.
+4. Channels shows populated signals, ranges, sample means and missing counts. A parked session can still be reviewed here. Export review saves the summary, event list, bit counts and channel statistics. Export CSV on the Recordings page saves the original samples.
+5. To collect future data, use Transmission → Start ED stream and record an engine session. Confirm the channel set while parked. Keep the laptop secured and review after parking. No scan, button press or marking is required while driving.
+
+### What the review can tell you
+
+These are experimental filters. Each roughly three-second window requires engine speed at least 600 rpm, road speed at least 35 mph, coolant above 158 °F, throttle between 0.55 and 2.50 V and no sample gap over 250 ms. Speed and throttle spreads are limited to 2 mph and 0.10 V. The first and last plateaus must each span at least 0.75 seconds with at least four readings and an RPM spread of at most 85. Their median RPMs must differ by at least 120. One must be within 4% of the calculated third or overdrive reference, the other 6–22% above the same reference, separated by at least 5.5 percentage points. The scanner checks at roughly 0.2-second intervals and suppresses duplicates for two seconds.
+
+Toward means RPM moved closer to the reference. Away means RPM moved further above it. The bit table counts stable opposite states across the two plateaus. High toward and Low toward count the state on the closer side, regardless of time order. Ranking uses the absolute difference in those counts. Missing bytes never cast a vote. The same signal may change for other reasons. Gear, actual converter slip and lockup remain unverified. A missed event or empty table cannot diagnose the transmission.
 
 ## Discovery in three minutes
 
