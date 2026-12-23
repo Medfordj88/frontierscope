@@ -774,6 +774,60 @@ class Desktop(unittest.TestCase):
         lab.undo.click()
         self.assertFalse(lab.results.rowCount())
 
+    def test_marks_need_raw_bytes(self):
+        w = self.w
+        lab = w.lab
+        w.tabs.setCurrentWidget(lab)
+        w.source = LIVE
+        w.rows.clear()
+        w.rows.append((monotonic(), {"rpm": 0, "mph": 0}))
+        lab.refresh()
+        self.assertFalse(lab.off.isEnabled())
+        self.assertFalse(lab.on.isEnabled())
+        self.assertIn("Start ED capture", lab.guide.text())
+        self.assertIn("No raw bytes", lab.guide.text())
+
+    def test_discovery_flat_marks_and_feedback(self):
+        w = self.w
+        lab = w.lab
+        w.tabs.setCurrentWidget(lab)
+        w.source = LIVE
+        w.origin = monotonic() - 4
+        w.live_id = 0xED
+        w.rows.clear()
+        lab.event.setCurrentText("Brake pedal")
+
+        def feed():
+            end = monotonic()
+            w.rows.extend(
+                (end - i / 40, {"raw13": 5, "raw1e": 64}) for i in range(22, -1, -1)
+            )
+            lab.refresh()
+
+        feed()
+        self.assertEqual(lab.off.objectName(), lab.on.objectName())
+        lab.off.click()
+        self.assertIn("Brake pedal OFF", lab.receipt.text())
+        self.assertIn("Mark ON", lab.note.text())
+        lab.on.click()
+        self.assertIn("skipped", lab.note.text())
+        self.assertEqual(len(lab.marks), 1)
+        w.rows.clear()
+        # Move the first mark back, then give the second one fresh samples.
+        t, state, raw = lab.marks[0]
+        lab.marks[0] = (t - 1, state, raw)
+        feed()
+        lab.on.click()
+        self.assertIn("Brake pedal ON", lab.receipt.text())
+        self.assertEqual(lab.tally.text(), "1 OFF   /   1 ON")
+        self.assertIn("Both states recorded", lab.note.text())
+        self.assertEqual(lab.results.rowCount(), 0)
+        lab.undo.click()
+        self.assertIn("Brake pedal OFF", lab.receipt.text())
+        lab.reset.click()
+        self.assertEqual(lab.receipt.text(), "")
+        self.assertTrue(lab.event.isEnabled())
+
     def test_discovery_uses_live_reader(self):
         from virtual_ecu import VirtualECU
 
@@ -787,12 +841,28 @@ class Desktop(unittest.TestCase):
             w.port.setCurrentIndex(1)
             w.tabs.setCurrentWidget(lab)
             lab.start.click()
-            self.wait_for(lambda: len(w.rows) > 16 and w.source == LIVE)
+            # Wait for a full, fresh window of each value. Row counts depend on
+            # how quickly Qt drains batches on the machine running the test.
+            from discovery import window
+
+            def ready(value):
+                if w.source != LIVE or not w.rows or monotonic() - w.rows[-1][0] > 0.25:
+                    return False
+                try:
+                    readings = window(w.rows)
+                except ValueError:
+                    return False
+                return set(readings.get("raw1e", ())) == {value}
+
+            self.wait_for(lambda: ready(0))
             lab.off.click()
-            self.assertEqual(len(lab.marks), 1)
+            self.assertEqual(len(lab.marks), 1, lab.note.text())
             sim.set_byte(0x1E, 4)
-            self.wait_for(lambda: len(w.rows) > 45)
+            self.wait_for(
+                lambda: ready(4) and w.rows[-1][0] - w.origin - lab.marks[0][0] >= 0.6
+            )
             lab.on.click()
+            self.assertEqual(len(lab.marks), 2, lab.note.text())
             self.assertEqual(lab.results.item(0, 0).text(), "1E.2")
             w.stop.click()
             self.wait_for(lambda: w.worker is None)
@@ -1068,7 +1138,14 @@ class Desktop(unittest.TestCase):
         w.modulebox.setCurrentIndex(w.modulebox.findData(AUTO))
         self.assertIn("tcc", w.plot.keys)
         w.rec.click()
-        self.wait_for(lambda: len(list(w.history.rows(w.recording))) >= 3)
+        # A timer tick just after Record can put the third sample before 100 ms.
+        # Wait until 100 ms is inside the recording, away from the end clamp.
+        self.wait_for(
+            lambda: (
+                len(list(w.history.rows(w.recording))) >= 3
+                and w.rows[-1][0] - w.recstart > 0.15
+            )
+        )
         w.rec.click()
         run = w.index[0][0]
         w.sessions.selectRow(0)

@@ -131,19 +131,23 @@ class Discovery(QWidget):
             ]
         )
         self.off = action("Mark OFF", lambda: self.mark(0))
-        self.on = action("Mark ON", lambda: self.mark(1), "primary")
+        self.on = action("Mark ON", lambda: self.mark(1))
+        for button in (self.off, self.on):
+            button.setStyleSheet(
+                "QPushButton:pressed {background:#51e3be;color:#071d19;}"
+            )
+            button.setToolTip(
+                "Capture the preceding half second once. Hold the input steady before clicking."
+            )
         self.undo = action("Undo", self.undo_mark)
         self.reset = action("Reset marks", self.clear)
         self.export = action("Export CSV", self.save)
         self.mode = menu(["Rank bits", "Compare bytes"])
         self.mode.currentIndexChanged.connect(self.update_table)
         row(layout, self.stream, self.start, None, self.mode, self.export)
-        self.guide = text(
-            "While parked, change one input at a time. Hold each state for a second, then mark it. Repeat OFF and ON twice. You can also pause a recorded session and mark points on the timeline.",
-            wrap=True,
-        )
+        self.guide = text("", wrap=True)
         layout.addWidget(self.guide)
-        self.tally = text("")
+        self.tally = text("", "status")
         row(
             layout,
             self.event,
@@ -154,6 +158,10 @@ class Discovery(QWidget):
             None,
             self.tally,
         )
+        self.receipt = text("", "status", True)
+        layout.addWidget(self.receipt)
+        self.note = text("", "", True)
+        layout.addWidget(self.note)
         self.results = QTableWidget(0, len(discovery.HEADERS))
         self.results.setHorizontalHeaderLabels(discovery.HEADERS)
         self.results.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -162,8 +170,6 @@ class Discovery(QWidget):
         self.results.setSelectionBehavior(QTableWidget.SelectRows)
         self.results.setShowGrid(False)
         layout.addWidget(self.results, 1)
-        self.note = text("", "small", True)
-        layout.addWidget(self.note)
         self.update_table()
 
     def virtual_panel(self):
@@ -252,8 +258,30 @@ class Discovery(QWidget):
         good = (
             w.module == ENGINE and (live or replay) and not (self.test or self.server)
         )
-        self.off.setEnabled(bool(good))
-        self.on.setEnabled(bool(good))
+        has_raw = bool(w.rows and any(k in w.rows[-1][1] for k in discovery.RAW))
+        for button in (self.off, self.on):
+            button.setEnabled(bool(good and has_raw))
+        if good and not has_raw:
+            guide = (
+                "No raw bytes in this recording. Replay a Switch bytes, RL4R01A or Extra bytes session."
+                if replay
+                else "No raw bytes in this stream. Save any recording, click Stop, then use Start ED capture here."
+            )
+        elif good:
+            guide = (
+                "Pause and move the timeline to each state before marking."
+                if replay
+                else "Hold each state for two seconds while parked. Each click marks the previous half second."
+            )
+        elif w.source == "wait":
+            guide = "Waiting for data from the ECU…"
+        elif self.marks:
+            guide = "Export your marks before resetting or closing the app."
+        elif w.worker or self.server or w.recording:
+            guide = "Finish the current session before starting a new capture."
+        else:
+            guide = "Select the USB port and click Start ED capture, or replay a recording with raw bytes."
+        self.guide.setText(guide)
         self.reset.setEnabled(bool(self.marks and not self.test))
         self.undo.setEnabled(bool(self.marks and self.source_id != "simulation"))
         self.guide.setVisible(self.source_id != "simulation")
@@ -292,9 +320,7 @@ class Discovery(QWidget):
         w.mode.setCurrentText(TRANS if self.stream.currentIndex() == 0 else EXTRA)
         w.begin()
         w.tabs.setCurrentWidget(self)
-        self.note.setText(
-            "Connecting to engine ED. Mark steady states when the live stream begins. Record at the top also saves the entire session."
-        )
+        self.update_table()
 
     def mark(self, state):
         w = self.host
@@ -305,6 +331,7 @@ class Discovery(QWidget):
             or w.source not in ("DDL1", "Replay")
         ):
             return
+        self.receipt.clear()
         replay = w.source == "Replay"
         identity = ("replay", w.replay) if replay else ("live", w.origin)
         if self.marks and self.source_id != identity:
@@ -322,7 +349,7 @@ class Discovery(QWidget):
                     "Pick another point at least half a second away. Overlapping windows are excluded."
                 )
         except ValueError as exc:
-            self.note.setText(str(exc))
+            self.note.setText("Mark skipped. " + str(exc))
             return
         self.source_id = identity
         self.source_name = (
@@ -361,17 +388,30 @@ class Discovery(QWidget):
                 self.results.setItem(i, j, QTableWidgetItem(v))
         n = sum(m[1] for m in self.marks)
         self.tally.setText(f"{len(self.marks) - n} OFF   /   {n} ON")
+        self.receipt.clear()
+        if self.marks and self.source_id != "simulation":
+            t, state, values = self.marks[-1]
+            samples = len(next(iter(values.values())))
+            label = "ON" if state else "OFF"
+            self.receipt.setText(
+                f"Last mark   •   {self.event.currentText()} {label}   •   {t:.2f} s   •   "
+                f"{samples} samples per register   •   {len(values)} registers"
+            )
         self.export.setEnabled(bool(self.marks))
         if self.source_id == "simulation":
             msg = "Indoor test passed. We toggled synthetic byte 13, bit 5. This demonstrates the method only. Reset marks before analyzing real data."
         elif not self.marks:
-            msg = "Start ED capture for truck data, or run the indoor test with no cable. Marks stay in memory until reset or exit."
+            msg = "Mark both OFF and ON to compare readings. Export CSV before resetting or closing."
         elif not n or n == len(self.marks):
-            msg = "Mark the opposite state to compare."
+            msg = (
+                "Click Mark OFF after releasing the input."
+                if n
+                else "Click Mark ON after applying the input."
+            )
         elif not result:
-            msg = "No change in the shared readings. Try another input or a different capture mode."
+            msg = "Both states recorded. No difference in the shared readings. Try another input or stream."
         elif bits:
-            msg = "Bit means show how often the bit was set. Separation is the absolute difference between means. A high rank suggests a candidate, not proof of function."
+            msg = "Only differences appear below. Separation compares how often a bit was set in each state. A match still needs confirmation."
         else:
             msg = "Byte means are raw counts from 0 to 255. Separation measures change in counts. Repeated marks have equal weight."
         self.note.setText(msg)

@@ -1,4 +1,4 @@
-# FrontierScope 0.11 • Zorin Linux preview
+# FrontierScope 0.11.1 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
 
@@ -115,6 +115,7 @@ Windows and third-party app compatibility remain untested. The helper accepts on
 - For saved data, choose Recordings → Replay on an engine session recorded with RL4R01A, Switch bytes or Extra bytes. Go to Discovery, pause and scrub with the timeline. Old 0.5 recordings and the bundled RPM replay lack switch bytes.
 - For a live session, park securely. Stop any previous session, reset old marks, select the 14-pin USB port and open Discovery → Signal finder. Choose Switch bytes or Extra bytes, then Start ED capture. To keep the full session, also use Record and Save session. Never interact with the laptop while driving.
 - Pick one event, such as an A/C switch change. Hold it OFF for at least a second and choose Mark OFF. Hold it ON and choose Mark ON. Repeat both states. Undo removes the newest mark. Use the same event throughout. An event name labels your observation and makes no claim that the ECU exposes it.
+- Each accepted click updates Last mark and the OFF / ON counters. A blank table with both counts above zero can mean all observed values matched. Mark buttons require raw register data. If an ordinary monitor stream is running, save any recording, stop it and start a new capture from Discovery.
 - Rank bits compares how often each individual bit is set in OFF and ON windows. Compare bytes uses raw counts instead. Separation is the absolute difference between the two group means. A large value can be caused by correlated loads or other switches. It is not a probability or a confirmed mapping. No candidate is promoted automatically.
 - Each mark uses the preceding half-second of data. It needs at least five readings spanning 240 ms without gaps over 150 ms. Marks must be at least half a second apart and from the same session. The comparison gives each window equal weight, omits missing channels and excludes zero differences. Export CSV before resetting marks or closing the app. Marks themselves are temporary.
 - For torque converter research, review the Transmission tab below. Neither the virtual switch nor an RPM correlation identifies the TCC command or actual lockup.

@@ -388,7 +388,7 @@ class Window(QWidget):
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
         self.tires = Correction.load(self.settings)
-        self.setWindowTitle("FrontierScope 0.11   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.11.1   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None

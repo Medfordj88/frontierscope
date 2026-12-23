@@ -15,7 +15,8 @@ if [[ "$PWD" != "$target" ]]; then
     cp tools/INSPECTION.md tools/inventory.csv tools/get_tools.py "$target/tools/"
 fi
 cd "$target"
-QT_QPA_PLATFORM=offscreen "$target/venv/bin/python" -m unittest -q
+echo 'Running offline tests. This can take a minute…'
+QT_QPA_PLATFORM=offscreen "$target/venv/bin/python" -m unittest -q 2>&1 | sed -u '/^This plugin does not support propagateSizeHints()$/d'
 cat > "$apps/frontierscope.desktop" <<EOF
 [Desktop Entry]
 Type=Application
