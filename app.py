@@ -55,6 +55,7 @@ from consult import (
 )
 from drivetrain import compare_bands, SWITCH_KEYS, bit_changes, gear_estimate
 from history import History
+from active_tab import ActiveTab
 from lab import Discovery
 from references import REFERENCES, URL, gate
 from visuals import COLORS, CSS, Card, LinkLights, Scope, clock
@@ -384,7 +385,7 @@ class Window(QWidget):
         self.folder = folder
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
-        self.setWindowTitle("FrontierScope 0.8   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.9   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -475,6 +476,9 @@ class Window(QWidget):
         self.build_transmission()
         self.lab = Discovery(self)
         self.tabs.addTab(self.lab, "Discovery")
+        self.active = ActiveTab(self)
+        self.tabs.addTab(self.active, "Active Tests")
+        self.tabs.tabBar().setStyleSheet("QTabBar::tab {padding:10px 9px 11px 8px;}")
         layout.addWidget(self.timeline)
         self.foot = label("")
         self.foot.setWordWrap(True)
@@ -499,8 +503,27 @@ class Window(QWidget):
             if transmission
             else "Select up to three channels to graph. Hover to inspect values."
         )
-        self.connect.setVisible(not transmission and not discovery)
-        self.mode.setVisible(not transmission and not discovery)
+        bench = self.tabs.currentWidget() == self.active
+        if not bench:
+            self.active.cancel()
+        for widget in (self.connect, self.mode):
+            widget.setVisible(not transmission and not discovery and not bench)
+        for widget in (
+            self.modulebox,
+            self.address,
+            self.find_ecu,
+            self.port,
+            self.refresh,
+            self.usb_test,
+        ):
+            widget.setVisible(not bench)
+        self.controls()
+        if bench:
+            self.foot.setText(
+                "Offline workspace   •   Hardware controls are hidden. Live actuator commands remain disabled."
+            )
+        elif self.foot.text().startswith("Offline workspace"):
+            self.hint()
         self.draw_transmission()
 
     def page(self, name):
@@ -1298,6 +1321,7 @@ class Window(QWidget):
         self.foot.setText(msg)
 
     def controls(self):
+        self.active.refresh()
         self.lab.refresh()
         if self.tabs.currentWidget() == self.lab:
             self.timeline.setVisible(self.source == REPLAY)
@@ -1331,6 +1355,8 @@ class Window(QWidget):
         self.rec.setEnabled(
             not indoor and bool(self.rows) and self.source in (LIVE, DEMO)
         )
+        if self.tabs.currentWidget() == self.active:
+            self.rec.setEnabled(bool(self.recording))
         self.rec.setText("■   Save session" if self.recording else "●   Record")
         self.slider.setVisible(playing)
         self.play.setVisible(playing)
@@ -1521,6 +1547,7 @@ class Window(QWidget):
             self.foot.setText(self.failure + "   /   See Serial log.")
 
     def disconnect(self):
+        self.active.cancel()
         if self.recording:
             self.record()
         if self.worker:
@@ -1754,6 +1781,7 @@ class Window(QWidget):
                 QMessageBox.warning(self, "Save failed", str(e))
 
     def closeEvent(self, event):
+        self.active.cancel()
         if self.worker:
             self.worker.requestInterruption()
             if not self.worker.wait(3000):

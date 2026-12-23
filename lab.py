@@ -180,7 +180,7 @@ class Discovery(QWidget):
         )
         layout.addWidget(
             text(
-                "Synthetic data only. Connect a separate serial client to the virtual path. Select one gauge at a time in the client and compare the stream addresses below. Change a byte here to see which gauge responds.",
+                "Synthetic data only. Connect a client to the virtual path. This log shows stream addresses and active-test probes. Look for ‘Client test request’ to distinguish F0 starts from canceled probes.",
                 wrap=True,
             )
         )
@@ -447,7 +447,7 @@ class Discovery(QWidget):
             self.stop_server()
             return
         try:
-            self.server = VirtualECU(self.enqueue)
+            self.server = VirtualECU(self.enqueue, capture_tests=True)
         except (OSError, ImportError) as exc:
             self.log.appendPlainText("Virtual port unavailable • " + str(exc))
             return

@@ -8,6 +8,8 @@ from time import monotonic
 
 import serial
 
+from active import Bench
+from evidence import OBSERVED, REJECTED
 from truck_run import ACCEPTED, ID_FRAME
 
 # The 40 checks test register heads. Three accepted two-byte values also
@@ -37,7 +39,8 @@ BASE.update(
 class Engine:
     """Parse the captured ED subset incrementally, including split USB reads."""
 
-    def __init__(self, log):
+    def __init__(self, log, *, capture_tests=False):
+        self.model = Bench() if capture_tests else None
         self.log = log
         self.values = BASE.copy()
         self.previous = ()
@@ -46,6 +49,11 @@ class Engine:
         self.reset()
 
     def reset(self):
+        self.activation = bytearray()
+        if self.model and self.model.active:
+            self.model.exchange(b"\x30")
+            self.log("Simulation released")
+            self.model.log.clear()
         self.regs = []
         self.pending = False
         self.identity = False
@@ -56,11 +64,71 @@ class Engine:
         if self.identity:
             return ID_FRAME
         values = self.values.copy()
+        if self.model and self.model.active:
+            test, data = self.model.active
+            if test.code == 0x88:
+                values[0], values[1] = divmod(round(self.model.value(test) / 12.5), 256)
+            elif test.code == 0x80:
+                values[8] = data
+            elif test.code == 0x82:
+                values[22] = 110 - round(self.model.value(test))
+            elif test.code == 0x84:
+                values[23] = round(2 * self.model.value(test))
+            elif test.code == 0x81:
+                values[20], values[21] = divmod(
+                    round(self.model.value(test) * 100), 256
+                )
+            elif test.code == 0x8B:
+                values[28] = 100
         return bytes([255, len(self.regs)] + [values[r] for r in self.regs])
+
+    def active_byte(self, b, answer):
+        """Opt-in virtual endpoint. Echo a staged ID and value before F0."""
+        buf = self.activation
+        if len(buf) == 1:
+            if b in OBSERVED and b not in REJECTED:
+                buf.append(b)
+                answer.append(b)
+                self.log(f"Test ID {b:02X}  •  echoed by model")
+            else:
+                self.log(f"Test ID {b:02X}  •  rejected by model")
+                answer.append(0xFE)
+                buf.clear()
+                self.reject = True
+            return
+        if len(buf) == 2:
+            buf.append(b)
+            answer.append(b)
+            self.log(f"Test value {b:02X}  •  staged only")
+            return
+        if b == 0x30:
+            self.log("Test probe canceled before F0")
+            self.reset()
+            answer.append(0xCF)
+        elif b == 0xF0:
+            request = bytes(buf) + b"\xf0"
+            self.log("Client test request  •  " + request.hex(" ").upper())
+            buf.clear()
+            try:
+                self.model.exchange(request)
+            except ValueError:
+                self.log("No model for this request")
+                self.reject = True
+                answer.append(0xFE)
+            else:
+                self.log("Simulation only  •  " + self.model.log.pop())
+        else:
+            self.log(f"Unmodeled test sequence  •  {buf.hex(' ').upper()} {b:02X}")
+            self.reject = True
+            buf.clear()
+            answer.append(0xFE)
 
     def feed(self, data):
         answer = bytearray()
         for b in data:
+            if self.activation and not (b == 255 and len(self.activation) != 2):
+                self.active_byte(b, answer)
+                continue
             if b == 255:
                 self.reset()
                 self.connected = False
@@ -90,6 +158,15 @@ class Engine:
                 answer.append(0xCF)
             elif self.reject or self.streaming:
                 continue
+            elif (
+                b == 10
+                and self.model
+                and not self.regs
+                and not self.identity
+                and not self.model.active
+            ):
+                self.activation.append(b)
+                answer.append(0xF5)
             elif b == 0xD0 and not self.regs:
                 self.identity = True
                 answer.append(0x2F)
@@ -142,8 +219,8 @@ def windows_pair(name):
 
 
 class VirtualECU:
-    def __init__(self, log=print, pair=None):
-        self.engine = Engine(log)
+    def __init__(self, log=print, pair=None, *, capture_tests=False):
+        self.engine = Engine(log, capture_tests=capture_tests)
         self.halt = threading.Event()
         self.error = None
         self.link = None
@@ -179,6 +256,7 @@ class VirtualECU:
             return
         self.halt.set()
         self.thread.join()
+        self.engine.reset()
         if self.link is None:
             os.close(self.master)
             os.close(self.slave)
@@ -229,11 +307,16 @@ class VirtualECU:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pair", help="Windows only, emulator side of a com0com pair")
+    parser.add_argument(
+        "--capture-tests",
+        action="store_true",
+        help="Log active-test requests on the isolated virtual pair",
+    )
     args = parser.parse_args()
     if os.name == "nt" and not args.pair:
         parser.error("Specify --pair with a verified virtual com0com endpoint")
     try:
-        with VirtualECU(pair=args.pair) as sim:
+        with VirtualECU(pair=args.pair, capture_tests=args.capture_tests) as sim:
             print("SIMULATION ONLY •", sim.path)
             print(
                 "Use the other end of the pair on Windows or the displayed PTY on Linux."

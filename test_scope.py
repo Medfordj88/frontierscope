@@ -530,6 +530,59 @@ class Desktop(unittest.TestCase):
             self.assertIn("Could not read", w.foot.text())
             self.assertEqual(len(w.index), 1)
 
+    def test_active_cycle_and_csv(self):
+        w = self.w
+        panel = w.active
+        w.tabs.setCurrentWidget(panel)
+        path = Path(self.tmp.name) / "sim.csv"
+        with (
+            patch("serial.Serial", side_effect=AssertionError("Hardware access")),
+            patch("app.Interface", side_effect=AssertionError("Interface opened")),
+        ):
+            panel.start.click()
+            self.assertFalse(w.rec.isEnabled())
+            self.assertFalse(w.connect.isVisible())
+            for i in range(121):
+                panel.run.advance(i / 10, panel.condition.currentText())
+            panel.render()
+            self.assertFalse(panel.timer.isActive())
+            self.assertEqual(panel.results.rowCount(), 4)
+            self.assertIn("Cylinder 3", panel.status.text())
+            with patch(
+                "active_tab.QFileDialog.getSaveFileName", return_value=(str(path), "")
+            ):
+                panel.save.click()
+            self.assertIn("SIMULATION ONLY", path.read_text())
+            self.assertEqual(w.history.runs(), [])
+            panel.view.setCurrentIndex(1)
+            self.assertEqual(panel.probes.rowCount(), 14)
+            self.assertIn("9 echoed", panel.summary.text())
+
+    def test_active_interlocks(self):
+        w = self.w
+        b = w.active
+        w.tabs.setCurrentWidget(b)
+        b.start.click()
+        b.run.advance(0.8, b.condition.currentText())
+        b.condition.setCurrentIndex(2)
+        self.assertTrue(b.run.done)
+        self.assertFalse(b.start.isEnabled())
+        self.assertIsNone(b.run.bench.active)
+        b.test.setCurrentIndex(5)
+        self.assertTrue(b.start.isEnabled())
+        b.start.click()
+        b.run.advance(0.8, b.condition.currentText())
+        w.tabs.setCurrentIndex(0)
+        self.assertTrue(b.run.done)
+        self.assertFalse(b.timer.isActive())
+        self.assertTrue(w.connect.isVisible())
+        self.assertIsNone(b.run.bench.active)
+        w.record()
+        w.tabs.setCurrentWidget(b)
+        self.assertFalse(b.start.isEnabled())
+        w.record()
+        self.assertTrue(b.start.isEnabled())
+
     def test_discovery_indoor(self):
         w = self.w
         lab = w.lab

@@ -1,6 +1,36 @@
-# FrontierScope 0.8 • Zorin Linux preview
+# FrontierScope 0.9 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## Active Tests • offline only
+
+Install from the extracted folder with `bash install.sh` after closing the older build. No adapter is needed. The serial reader remains read-only. There is no live activation switch or generic transmit box.
+
+1. Choose Active Tests → Test simulator → Power balance → All four cylinders → Run simulation. The 12-second example cuts each virtual cylinder separately, releases it, and compares median RPM before, during and after each step. A smaller drop on cylinder 3 is intentional. This is a training example and says nothing about your truck.
+2. Select another example or one cylinder. Each individual cycle takes three seconds. Cancel, leave the tab, change the simulated state or stop the app to end a run. The model aborts on a timing gap over roughly one second. These are local checks. They do not read the gear selector, engine temperature or speed of a vehicle.
+3. Export simulation writes a labeled CSV containing the example measurements and modeled exchange. It stays separate from vehicle recordings. The virtual mixture reset changes only disposable model state. An actual reset would erase learned values.
+4. Open Capture evidence to review the 14 probes from the 4S021 session. Open PCAPNG inspects a local capture without replaying it. The parser expects the ED handshake, little-endian USBPcap enhanced packets, FT232R bulk endpoints 02 and 81, and single-byte interleaved exchanges. It recognizes a start immediately after a value echo and a separate stop acknowledgment. Bundled commands, grouped USB writes, dropped packets, multi-command sequences or missing handshakes may hide events. Use a relevant interval up to 32 MiB. Imported observations never enable hardware commands or change the bundled evidence.
+5. To observe a compatible client's requests without the truck, disconnect the physical cable. Choose Discovery → Virtual ECU → Start virtual port on Linux. Use only the displayed virtual endpoint in the other client. The Windows helper below has an optional `--capture-tests` flag for a verified com0com pair. Look for “Client test request” in the simulator log. A staged probe can be canceled before activation. The emulator models a single request at a time. It may reject client actions beyond the presets.
+
+### Sources and limits
+
+The [2000.0 KA factory manual](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=64) lists CONSULT functions on EC-58 and EC-64 and describes power balance on EC-66. The [community protocol reference, Issue 7, section 4](https://clara.nz/docs/cars/Nissan/Consult%20%28Diagnostics%20Interface%29/Consult-Protocol-specification-issue-7.pdf#page=5) describes generic activation encodings. Its examples are not vehicle-specific validation.
+
+The recorded engine replied to 9 of 14 test identifiers. In this exchange, the first 30 after an echoed ID was itself echoed as data. A second 30 received CF. None of those probes sent F0 to start the test. The capture confirms the staged exchange only. The physical effects, activation response and recovery from an interrupted active test remain unverified.
+
+| Generic ID | Modeled function |
+| --- | --- |
+| 80 | Substitute coolant input |
+| 81 | Adjust injection duration |
+| 82 | Retard timing |
+| 84 | Adjust idle valve duty |
+| 88 | Cut a single cylinder, including one at a time in the automated sequence |
+| 89 | Request a fuel pump relay state |
+| 8B | Clear simulated mixture learning |
+| 8C, 8D | Echoed but unmapped, no activation modeled |
+| 85, 8F, 8E, 90, 95 | FE response, no activation modeled |
+
+EGR, EVAP purge and vent, vacuum bypass, MAP/BARO and tank fuel temperature have UI previews only. No bytes are assigned to them. Converter lockup remains a monitoring project. A command request, an ECU reply and physical operation are separate observations.
 
 ## Review recordings offline
 
@@ -49,7 +79,7 @@ For an example pair COM8 ↔ COM9, open PowerShell inside the extracted folder a
 
 In your existing diagnostic client, manually choose the other virtual port (COM9 in this example), 9600 baud, engine ED and the late 32-byte ID setting if available. Disable automatic port selection. Keep the USB adapter unplugged. Select a supported read-only display or logging function. Watch the console while changing one display parameter at a time. Enter `13 20` to set bit 5 of register 13 with all its other bits zero. Enter `13 00` to clear it, `reset` to restore synthetic values or `quit` to exit.
 
-Windows and third-party app compatibility remain untested. The helper accepts only local com0com device names it can verify. It implements a subset of the observed ED protocol. Some programs require additional startup commands. A connection failure here says nothing about the real ECU. No ECU commands are forwarded to a vehicle. The simulator supports handshake, D0 identity, 5A selection, F0 streaming and 30 stop. Unknown commands, fault scans and active tests are not simulated. The fixture supplies 24 accepted register heads and three associated low bytes. All sensor readings are synthetic.
+Windows and third-party app compatibility remain untested. The helper accepts only local com0com device names it can verify. It implements a subset of the observed ED protocol. Some programs require additional startup commands. A connection failure here says nothing about the real ECU. No ECU commands are forwarded to a vehicle. The simulator supports handshake, D0 identity, 5A selection, F0 streaming and 30 stop. Unknown commands and fault scans are excluded. The standalone helper defaults to read simulation. Add `--capture-tests` to observe staged tests on the verified virtual pair. The fixture supplies 24 accepted register heads and three associated low bytes. All sensor readings are synthetic.
 
 ### Identify switches with a recording or the truck
 
@@ -143,7 +173,7 @@ To update from an earlier version, close the older app and run the installer fro
 2. Select Engine → ID ED → Find ECU. The serial log should show an ED acknowledgement of 12. The D0 read should return 32 payload bytes with suffix 4S021 for the captured ECU. The displayed 23710 prefix is inferred. The app closes the port after identification.
 3. Choose RPM + speed → Connect. Both readings should be zero with a stationary truck and engine off. Stop and save the serial log. If identification failed after a successful handshake, RPM only skips identification. Use the Registers tab separately to compare support.
 4. All channels keeps the original ten generic engine conversions. Switch bytes shows four raw registers along with RPM. Label and scaling checks are still needed, especially for any switch or solenoid meaning. Dashes mean no value. The optional Transmission profile is for other Nissan setups with a separate EA controller. EA did not respond here. No gear, converter slip or ATF temperature is inferred for this RL4R01A.
-5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No active tests, fault clearing, airbag requests, ECU programming or tire-size changes are implemented.
+5. Fault codes reads one legacy D1 set. A failed request says nothing about the presence of faults. No live active tests, fault clearing, airbag requests, ECU programming or tire-size changes are implemented.
 
 ### Terminal checks
 
