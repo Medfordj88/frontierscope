@@ -57,6 +57,7 @@ from consult import (
 from drivetrain import compare_bands, SWITCH_KEYS, bit_changes, gear_estimate
 from history import History
 from active_tab import ActiveTab
+from backup_tab import BackupTab
 from lab import Discovery
 from references import REFERENCES, URL, gate
 from visuals import COLORS, CSS, Card, LinkLights, Scope, clock
@@ -387,7 +388,7 @@ class Window(QWidget):
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
         self.tires = Correction.load(self.settings)
-        self.setWindowTitle("FrontierScope 0.10   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.11   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -480,7 +481,9 @@ class Window(QWidget):
         self.tabs.addTab(self.lab, "Discovery")
         self.active = ActiveTab(self)
         self.tabs.addTab(self.active, "Active Tests")
-        self.tabs.tabBar().setStyleSheet("QTabBar::tab {padding:10px 9px 11px 8px;}")
+        self.backup = BackupTab(self)
+        self.tabs.addTab(self.backup, "ECU Backup")
+        self.tabs.tabBar().setStyleSheet("QTabBar::tab {padding:10px 6px 11px 5px;}")
         layout.addWidget(self.timeline)
         self.foot = label("")
         self.foot.setWordWrap(True)
@@ -508,11 +511,14 @@ class Window(QWidget):
             if transmission
             else "Select up to three channels to graph. Hover to inspect values."
         )
+        backup = self.tabs.currentWidget() == self.backup
         bench = self.tabs.currentWidget() == self.active
         if not bench:
             self.active.cancel()
         for widget in (self.connect, self.mode):
-            widget.setVisible(not transmission and not discovery and not bench)
+            widget.setVisible(
+                not transmission and not discovery and not bench and not backup
+            )
         for widget in (
             self.modulebox,
             self.address,
@@ -725,6 +731,7 @@ class Window(QWidget):
             "Frontier uses ED with two 310 ms gaps and DTR/RTS off. Paced waits 280 ms and 70 ms. Sync also sends a stream stop first. Burst uses v0.3 timing."
         )
         self.timing.currentTextChanged.connect(self.update_addresses)
+        self.timing.currentTextChanged.connect(lambda *_: self.backup.refresh())
         self.update_addresses()
         self.id_layout = combo(list(FORMATS))
         self.id_layout.setToolTip(
@@ -1191,6 +1198,8 @@ class Window(QWidget):
         if self.worker is not None:
             return
         path = self.port.currentData()
+        if hasattr(self, "backup"):
+            self.backup.refresh()
         self.usb_test.setEnabled(
             bool(path)
             and not self.recording
@@ -1397,6 +1406,7 @@ class Window(QWidget):
     def controls(self):
         self.active.refresh()
         self.lab.refresh()
+        self.backup.refresh()
         if self.tabs.currentWidget() == self.lab:
             self.timeline.setVisible(self.source == REPLAY)
         indoor = bool(self.lab.server or self.lab.test)
@@ -1431,6 +1441,8 @@ class Window(QWidget):
         )
         if self.tabs.currentWidget() == self.active:
             self.rec.setEnabled(bool(self.recording))
+        if self.tabs.currentWidget() == self.backup:
+            self.rec.setEnabled(bool(self.recording))
         self.rec.setText("■   Save session" if self.recording else "●   Record")
         self.slider.setVisible(playing)
         self.play.setVisible(playing)
@@ -1445,6 +1457,7 @@ class Window(QWidget):
                 "find": "SEARCHING",
                 "survey": "CHECKING",
                 "codes": "READING",
+                "backup": "BACKUP",
             }.get(self.source, "")
         )
 
@@ -1477,6 +1490,7 @@ class Window(QWidget):
             else ["All channels", "RPM only"]
         )
         self.update_addresses()
+        self.backup.refresh()
         self.id_layout.setEnabled(self.module == ENGINE)
         self.timing.setEnabled(self.module == ENGINE)
         if self.source == DEMO:

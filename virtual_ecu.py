@@ -39,7 +39,10 @@ BASE.update(
 class Engine:
     """Parse the captured ED subset incrementally, including split USB reads."""
 
-    def __init__(self, log, *, capture_tests=False):
+    def __init__(self, log, *, capture_tests=False, rom=None):
+        if rom is not None and (len(rom) != 65536 or capture_tests):
+            raise ValueError("Use a separate 64 KiB virtual memory fixture")
+        self.rom = rom
         self.model = Bench() if capture_tests else None
         self.log = log
         self.values = BASE.copy()
@@ -49,6 +52,8 @@ class Engine:
         self.reset()
 
     def reset(self):
+        self.memory_addresses = []
+        self.address_bytes = None
         self.activation = bytearray()
         if self.model and self.model.active:
             self.model.exchange(b"\x30")
@@ -61,6 +66,10 @@ class Engine:
         self.reject = False
 
     def frame(self):
+        if self.memory_addresses:
+            return bytes([255, len(self.memory_addresses)]) + bytes(
+                self.rom[i] for i in self.memory_addresses
+            )
         if self.identity:
             return ID_FRAME
         values = self.values.copy()
@@ -126,6 +135,16 @@ class Engine:
     def feed(self, data):
         answer = bytearray()
         for b in data:
+            # Address bytes are data, even for FF, 30, 0A and F0.
+            if self.address_bytes is not None:
+                self.address_bytes.append(b)
+                answer.append(b)
+                if len(self.address_bytes) == 2:
+                    self.memory_addresses.append(
+                        int.from_bytes(self.address_bytes, "big")
+                    )
+                    self.address_bytes = None
+                continue
             if self.activation and not (b == 255 and len(self.activation) != 2):
                 self.active_byte(b, answer)
                 continue
@@ -167,6 +186,22 @@ class Engine:
             ):
                 self.activation.append(b)
                 answer.append(0xF5)
+            elif (
+                b == 0xC9
+                and self.rom is not None
+                and not self.identity
+                and not self.regs
+                and len(self.memory_addresses) < 8
+            ):
+                self.address_bytes = bytearray()
+                answer.append(0x36)
+            elif self.memory_addresses:
+                if b == 0xF0:
+                    self.streaming = True
+                    answer.extend(self.frame())
+                else:
+                    self.reject = True
+                    answer.append(0xFE)
             elif b == 0xD0 and not self.regs:
                 self.identity = True
                 answer.append(0x2F)
@@ -219,8 +254,8 @@ def windows_pair(name):
 
 
 class VirtualECU:
-    def __init__(self, log=print, pair=None, *, capture_tests=False):
-        self.engine = Engine(log, capture_tests=capture_tests)
+    def __init__(self, log=print, pair=None, *, capture_tests=False, rom=None):
+        self.engine = Engine(log, capture_tests=capture_tests, rom=rom)
         self.halt = threading.Event()
         self.error = None
         self.link = None

@@ -469,6 +469,38 @@ class Desktop(unittest.TestCase):
             if monotonic() - start > 6:
                 self.fail(self.w.foot.text())
 
+    def test_backup_page_identifies_checks_and_cancels(self):
+        from virtual_ecu import VirtualECU
+        from random import Random
+
+        w = self.w
+        b = w.backup
+        w.tabs.setCurrentWidget(b)
+        self.assertFalse(b.download.isEnabled())
+        with (
+            VirtualECU(lambda _: None, rom=Random(11).randbytes(65536)) as sim,
+            patch("app.ports", return_value=[(sim.path, "FT232R")]),
+        ):
+            w.refresh_ports()
+            w.port.setCurrentIndex(1)
+            self.assertTrue(b.check.isEnabled())
+            w.modulebox.setCurrentIndex(1)
+            self.assertFalse(b.check.isEnabled())
+            w.modulebox.setCurrentIndex(0)
+            self.assertTrue(b.download.isEnabled())
+            b.check.click()
+            self.assertFalse(w.connect.isEnabled())
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("matched", b.stage.text())
+            self.assertFalse(b.root.exists())
+            b.download.click()
+            self.wait_for(lambda: b.latest is not None)
+            b.cancel.click()
+            self.wait_for(lambda: w.worker is None)
+            self.assertIn("Canceled", b.stage.text())
+            self.assertFalse(list(b.latest.glob("*.bin")))
+            self.assertTrue(b.check.isEnabled())
+
     def test_review_jump_and_export(self):
         from app import DriveReview
 

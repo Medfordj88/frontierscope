@@ -1,6 +1,25 @@
-# FrontierScope 0.10 • Zorin Linux preview
+# FrontierScope 0.11 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## ECU Backup • experimental read only
+
+The full option requests all 65,536 addresses in the 16-bit CONSULT C9 window on Engine ED. The captured D0 identity ends in 4S021. C9 support and the physical chip layout on this truck still need confirmation. No write, erase, restore, unlock or flash command is included.
+
+1. For a dry run, choose ECU Backup → Test offline. This creates its own virtual serial port, reads a generated image twice and compares the saved bytes with the original. The folder and binary names start with SIMULATION. The physical adapter is never opened during the test.
+2. For the truck, park, set the parking brake and connect the 14-pin adapter with the key off. Use stable power for the truck and laptop. Keep the laptop awake. Turn the ignition on with the engine off. Stop monitoring, recording and playback. Close other serial clients and choose Engine, ID ED and the adapter port. The default Serial log timing is Frontier (310 ms).
+3. Choose ECU Backup → Check read. This checks the ID and repeats two eight-byte samples at 8000 and FFF8. It saves no backup. If the 8-byte mode times out, stop and review the message. Try the 1-byte option for a slower check. If the ECU rejects C9 or identification fails, save the message for diagnosis. No alternate command is sent.
+4. If the two samples match, select Full C9 range or Upper range and click Download. The app repeats the compatibility check and reads each range twice, starting at 8000–FFFF. The time estimate adapts to actual throughput. This can take a long time on a USB serial adapter. Cancel if power is uncertain. Wait for the port to close before disconnecting.
+5. Use Open result to reach the new folder under `~/.local/share/frontierscope/backups/` by default. The destination follows XDG_DATA_HOME or Choose folder. Keep each private folder together. A retry starts in a new folder.
+
+### What the files mean
+
+- `manifest.json` lists the raw ID, inferred part number, range status, timestamps, byte counts and SHA-256 hashes. Pass comparisons check repeatability. A hash lets you check a local file later.
+- `C9-8000-FFFF.bin` covers the upper 32 KiB. The lower range can contain changing RAM. A stable lower capture gets `C9-0000-7FFF.bin`. Individual binaries require matching, nonconstant passes without identical halves. The upper capture must also agree with both samples.
+- `C9-0000-FFFF.bin` combines two accepted, distinct ranges in ascending address order. Even a perfect match cannot establish that all firmware banks, EEPROM or other physical memory were exposed. Do not treat these files as recovery images.
+- Interrupted or inconsistent reads stay as `.part` files. The app never fills gaps. A previously completed upper file remains available if the lower read fails.
+
+The [CONSULT protocol notes, section 3.6](https://clara.nz/docs/cars/Nissan/Consult%20%28Diagnostics%20Interface%29/Consult-Protocol-specification-issue-7.pdf#page=4) describe the generic ROM range and RAM access. The [Nissan DataScan manual, page 16](https://www.nisscan.com/NDSI/download/Nissan_Datascan_User_Manual_1.0.pdf#page=16) describes data table downloads in 8-byte and 1-byte modes. Neither reference establishes complete flash coverage on the 4S021.
 
 ## Editable tire sizes
 

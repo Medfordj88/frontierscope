@@ -30,3 +30,9 @@ secrets/
 # Local USB traffic
 *.pcap
 *.pcapng
+
+# ECU backup artifacts
+/backups/
+*.bin
+*.part
+*.tmp

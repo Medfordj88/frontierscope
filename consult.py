@@ -123,6 +123,7 @@ class Interface:
     def __init__(self, port, module, trace=lambda s: None, *, frontier=False):
         self.module = module
         self.address = None
+        self.id_payload = None
         self.trace = trace
         self.io = serial.Serial(
             None, 9600, timeout=0.08, write_timeout=0.5, exclusive=True
@@ -212,6 +213,7 @@ class Interface:
     def initialize(self, address=None, cancel=lambda: False, *, timing=None):
         """Restrict requests to known addresses and stop at the first inverse."""
         self.address = None
+        self.id_payload = None
         timing = timing or ("frontier" if self.frontier else "burst")
         if self.frontier != (timing == "frontier"):
             raise ValueError(
@@ -274,6 +276,7 @@ class Interface:
 
     def identify(self, layout="Auto"):
         """Read the engine ID without starting a sensor monitor."""
+        self.id_payload = None
         if (
             self.module != ENGINE
             or self.address not in ADDRESSES[ENGINE]
@@ -289,6 +292,7 @@ class Interface:
         payload = self._frame()
         self.stop()
         identity = describe_id(payload, layout)
+        self.id_payload = payload
         self.trace(f"ECU identification • {identity}")
         return identity
 
