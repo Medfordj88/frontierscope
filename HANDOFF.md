@@ -1,0 +1,71 @@
+# FrontierScope | Living project handoff
+
+Updated 2026-12-24. Start here before changing code. This document on main tracks work across branches and private release packages. The README and CODEX_HANDOFF on a particular branch describe that branch only.
+
+## Where to resume
+
+Last verified baseline is the private FrontierScope-0.12.zip, SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b. At this checkpoint main held 0.4, and version branches through frontier-0.11.1 were visible. This documentation update does not release 0.12. The private Antigravity bundle contains the extracted 44-file baseline, evidence checker, captures, A/C comparison and research notes. Check for newer local work and preserve it. Do not downgrade to main or replace a checkout blindly.
+
+First objective is the 0.13 offline TCC investigation. No 0.13 feature is claimed complete. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
+
+## Baseline verification and startup
+
+Run from the actual 0.12 source directory. Use a clean virtual environment. Linux example:
+
+~~~sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-docker.txt
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest -q
+.venv/bin/python app.py
+~~~
+
+The last line requires a graphical desktop. Optional Docker workflow uses ./dev config, ./dev up, ./dev status, ./dev verify, ./dev gui. Read the matching release instructions before using USB. No web port is required. Do not confuse the older Docker setup task with the current development objective.
+
+2026-12-24 verification on the 0.12 package: 121 tests passed offscreen in a clean virtual environment using the Docker requirements file. No Docker daemon, physical ECU, real desktop or USB connection tested in this run. Offline tests can exercise simulation and protocol handling only.
+
+## Evidence ledger
+
+- Historical hardware checks: FTDI 0403:6001 on Linux, ED handshake and ECU identification, 24 accepted out of 40 candidate reads. A past 1,442-sample stationary run and the bundled 900-sample replay are distinct. The replay has duplicate RPM/speed groups and zero road speed. It cannot prove lockup.
+- ED handshake FF FF ED returns 12. EA silence in one capture does not prove a module is absent. The engine ECM is the relevant target for the factory TCC monitor. Never use the generic automatic-transmission profile's 0x11 label as an engine register definition.
+- Identification uses D0 and F0. Keep the 32-byte payload separate from FF and the length byte. The final five ASCII characters identify the calibration suffix. The 23710 prefix is inferred. The D0 payload is static metadata, never the live bit state.
+- Read survey: 5A, A5, register, echo or FE, stop 30 and drain through CF. Preserve existing Frontier timing, bounded reads and cancellation. Neither 0x20 nor 0x31 was part of the 40-register survey. The 24 replies do not establish the total number of signals. A valid echo does not prove the signal meaning.
+- Six A/C off/on comparisons support 0x13 bit 4 and 0x1E bit 7 as candidates. They do not independently validate the entire ECU map. Do not assume an engine parking-brake or headlights channel from another module's UI.
+- Factory manual EC-62 and EC-416: TCC SOL/V ON cancels lockup. OFF permits it. Warm reference is ON at idle and OFF at 2,000 rpm. ECM terminal 115 reference is about 1 V and 11–14 V respectively. The reported command alone cannot establish mechanical engagement. No verified TCC address yet.
+- ECUTalk 1.5.0 static inspection suggests 0x20 mask 0x04 for the command and 0x31 mask 0x04 for a switch. With zero-based payload indexing and bit 0x10 clear in byte 0, the software checks bytes 12 and 9 respectively. The captured metadata predicts the first and does not flag the second. The 32-byte layout still needs confirmation. Other variants reuse these bits. DataScan I 1.63 lists 13/1E/1F/21 as selectable switch registers. Its fault descriptions and numeric constants do not corroborate a TCC address.
+- EC-441 shows M24 CONSULT at ECM 75/76 and M32 generic scan tool K-line at ECM 69. These are ECM terminal numbers. No simultaneous session, VCI emulation or K-line programming was demonstrated.
+- C9 double-read backup already exists. Real support, accessible range and completeness are unproven. It does not establish erase, recovery or programming capability. Active tests are offline simulation. Probe echoes do not demonstrate actuation. Preserve unknown 8C/8D status.
+
+## Implementation map in 0.12
+
+| Area | Files | Preserve |
+|---|---|---|
+| Serial and UI | consult.py, probe.py, app.py, visuals.py | ED timing, no false green state, worker cancellation |
+| Vehicle evidence | truck_run.py, evidence.py, Frontier-4S021-Signal-Guide.html | original bytes and separation from live status |
+| Discovery | discovery.py, lab.py, virtual_ecu.py | synthetic mode and physical-port guard |
+| Transmission | drivetrain.py, review.py, stationary.py | raw vs estimated quantities, multiple matches in artificial demo |
+| Recordings | history.py, tires.py, mode6.py | SQLite compatibility, display-only tire correction, offline Mode 6 |
+| Simulator and backup | active.py, active_tab.py, rom_backup.py, backup_tab.py | no hardware activation, two-pass verification and partial-file handling |
+
+## Next milestones and acceptance criteria
+
+1. Add a pure offline D0 decoder and tests using truck_run.ID_FRAME. Preserve raw values. Test short, malformed, unknown and alternate variants. Present capability hints separately from observed replies, correlations and confirmed meanings. Preserve the original 40-probe fixture and make synthetic accepted/rejected results configurable.
+2. Add an optional targeted read-only ED survey for 20 and 31 hex. No automatic hardware access on launch. Gate on identified idle engine connection. Distinguish rejection, no reply, malformed echo, cancellation and accepted. Recover or stop cleanly. Do not inject unverified bytes into existing streams. Add fake transport tests checking the exact outbound sequence and failure paths.
+3. Allow recording of accepted candidates only with raw hex, bits, timestamps, RPM, speed and coolant. Test CSV/replay compatibility, responsive controls and correct status lights. Compare repeatable warm idle and 2,000 rpm windows against EC-416. Report ties and confounders. Leave labels experimental pending independent verification. No forced output or lockup. Arrange physical checks separately with the owner, stationary and secured in a ventilated location. Never assume a working parking brake.
+4. Later consider optional read-only discovery in reviewed small groups. The 00–78 hex range comes from a different Maxima. Its 81 untested addresses in this survey are hypotheses. Avoid blind active-test sweeps. Do not import other vehicles' scales or sensor names as facts.
+5. Explore a separate K-line transport behind an interface with capability reporting and simulator tests. Validate one path at a time. Keep programming and active commands out of the live reader. Check exact ECM, interface, factory support and available calibrations before any programming decision.
+
+## Research references
+
+- [Nissan factory manual, 2000.0 KA](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf) — EC-62, EC-86, EC-416, EC-441.
+- [Factory ECM bulletin](https://www.nissan-techinfo.com/asistgc_1/USENG/diskdocs/1/P/H/1PH6.PDF) — model-year coverage and DLC-II procedure. Verify specific applicability via [Nissan TechInfo](https://www.nissan-techinfo.com/?tab=subscriptions).
+- [CANsult](https://github.com/irudoy/cansult) — docs/1999_a32_maxima_obd2_registers.pdf and physical bridge. [OpenConsult](https://github.com/jonsim/openconsult) assumes 22-byte IDs in the reviewed parser.
+- [TaskManager J2534](https://github.com/gorevyoneticisi/taskmanager-j2534) reports CONSULT-III Plus CAN reads only. [OpenPort J2534](https://github.com/bisak/openport-j2534) has experimental K-line support. Neither demonstrated this truck.
+- [Nisprog author](https://qcte.ca/nissan/) — processor and K-line prerequisites. No processor match confirmed. [ECUTalk](https://www.ecutalk.com.au/ecutalk.aspx) and [DataScan](https://nisscan.com/product/nds-i-windows-pc/) are interoperability references.
+
+## Maintenance
+
+Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
+
+## History
+
+- 2026-12-24 — Established living handoff from the 0.12 private release and independent capture review. Baseline tests passed. First pending work is the offline D0 decoder and candidate comparison.
