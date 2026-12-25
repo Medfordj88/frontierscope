@@ -4,7 +4,7 @@ Updated 2026-12-24. Start here before changing code. This document on main track
 
 ## Where to resume
 
-Last verified baseline is the private FrontierScope-0.12.zip, SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b. At this checkpoint main held 0.4, and version branches through frontier-0.11.1 were visible. This documentation update does not release 0.12. The private Antigravity bundle contains the extracted 44-file baseline, evidence checker, captures, A/C comparison and research notes. Check for newer local work and preserve it. Do not downgrade to main or replace a checkout blindly.
+The verified 0.12 source is on branch `frontier-0.12` with the project at repository root. Its 44 original files come from FrontierScope-0.12.zip (SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b). Main still holds the older 0.4 application. Fetch remote refs before starting and preserve newer local changes. The private bundle adds a capture checker, raw captures, A/C comparison and inspection notes. Those are optional for offline development.
 
 First objective is the 0.13 offline TCC investigation. No 0.13 feature is claimed complete. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
 
@@ -69,3 +69,4 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 ## History
 
 - 2026-12-24 — Established living handoff from the 0.12 private release and independent capture review. Baseline tests passed. First pending work is the offline D0 decoder and candidate comparison.
+- 2026-12-24 — Published the 0.12 source and three onboarding documents on frontier-0.12, based on frontier-0.11.1. Use START_HERE.md there. No application changes or new hardware validation.
