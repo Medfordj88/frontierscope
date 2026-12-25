@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from statistics import median
 
+import stationary
 from consult import ENGINE, PROFILES
 from drivetrain import RATIOS, SWITCH_KEYS, expected_rpm
 
@@ -129,17 +130,18 @@ def demo_rows():
         )
 
 
-def demo_run(history):
+def demo_run(history, parked=False):
+    source = "Demo parked" if parked else DEMO_SOURCE
     with history.db:
         old = history.db.execute(
-            "SELECT id FROM runs WHERE source=?", (DEMO_SOURCE,)
+            "SELECT id FROM runs WHERE source=?", (source,)
         ).fetchone()
         if old:
             return old[0]
         return store_run(
             history,
-            DEMO_SOURCE,
-            demo_rows(),
+            source,
+            stationary.demo_rows() if parked else demo_rows(),
             "Synthetic example • simulated bits and RPM",
         )
 
@@ -246,6 +248,7 @@ class Review:
     gaps: int = 0
     longest: float = 0
     windows: int = 0
+    parked: stationary.Stationary = field(default_factory=stationary.Stationary)
 
     def explanation(self):
         missing = [PROFILE[k].label for k in REQUIRED if k not in self.stats]
@@ -295,6 +298,7 @@ def analyze(rows):
     window = deque()
     next_check = 0
     for t, d in rows:
+        r.parked.feed(t, d)
         gap = t - r.duration
         if r.samples:
             r.longest = max(r.longest, gap)
@@ -325,4 +329,5 @@ def analyze(rows):
         if event:
             r.events.append(event)
             next_check = t + 2
+    r.parked.finish()
     return r

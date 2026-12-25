@@ -134,3 +134,67 @@ class Drive(unittest.TestCase):
             if t < 10
         )
         self.assertFalse(r.events)
+
+
+class ParkedPatterns(unittest.TestCase):
+    def setUp(self):
+        import stationary
+
+        self.samples = list(stationary.demo_rows())
+
+    def test_both_polarities_and_chatter(self):
+        for t, d in self.samples:
+            d["raw1e"] = 1 if d["rpm"] == 2000 else 0
+        review = analyze(iter(self.samples))
+        p = review.parked
+        self.assertEqual((p.holds, p.cycles), ([4, 3], 3))
+        rows = {r[0]: r[1:] for r in p.rows()}
+        self.assertEqual(set(rows), {"13.0", "21.5", "1E.0"})
+        self.assertEqual(rows["21.5"][:4], [3, 0, 0, 0])
+        self.assertEqual(rows["1E.0"][:4], [0, 3, 0, 0])
+        self.assertIn("throttle", rows["13.0"][-1])
+        self.assertEqual(p.first["21.5"], 3)
+        self.assertFalse(review.events)
+
+    def test_missing_byte_noise_and_cycle_counts(self):
+        del self.samples[75][1]["raw21"]
+        self.samples[189][1]["raw21"] ^= 32
+        p = analyze(self.samples).parked
+        self.assertEqual(next(r for r in p.rows() if r[0] == "21.5")[1:5], [1, 0, 1, 1])
+        self.assertEqual(p.first["21.5"], 15)
+
+    def test_no_join_across_gap_or_motion(self):
+        short = self.samples[:170]
+        self.assertFalse(analyze(short[:55] + short[65:]).parked.cycles)
+        for key, bad in [("cool", 158), ("mph", 2), ("rpm", 0), ("rpm", 3300)]:
+            with self.subTest(key=key):
+                rows = [(t, dict(d, **{key: bad}) if t == 3 else d) for t, d in short]
+                self.assertFalse(analyze(rows).parked.cycles)
+
+    def test_incomplete_or_too_short(self):
+        for rows in [
+            self.samples[:125],
+            self.samples[60:165],
+            [(t / 4, d) for t, d in self.samples],
+        ]:
+            self.assertEqual(analyze(rows).parked.rows(), [])
+
+    def test_duplicate_demo_and_source(self):
+        h = History(":memory:")
+        self.addCleanup(h.db.close)
+        a = demo_run(h, True)
+        self.assertEqual(a, demo_run(h, True))
+        self.assertNotEqual(a, demo_run(h))
+        self.assertEqual(analyze(h.rows(a)).parked.cycles, 3)
+        self.assertIn("Demo parked", [r[2] for r in h.runs()])
+
+    def test_missing_all_and_partial_channels(self):
+        for t, d in self.samples:
+            for k in ["raw13", "raw1e", "raw1f", "raw21"]:
+                d.pop(k)
+        r = analyze(self.samples)
+        self.assertIn("Missing switch bytes", r.parked.summary(r.stats))
+        self.assertFalse(r.parked.rows())
+        self.samples[0][1]["raw1f"] = 0
+        r = analyze(self.samples)
+        self.assertIn("No switch byte covers", r.parked.summary(r.stats))

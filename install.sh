@@ -10,7 +10,7 @@ if ! python3 -m venv "$target/venv"; then
 fi
 "$target/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
 if [[ "$PWD" != "$target" ]]; then
-    cp app.py backup_tab.py rom_backup.py test_backup.py tires.py test_tires.py active.py active_tab.py evidence.py test_active.py review.py test_review.py lab.py discovery.py virtual_ecu.py drivetrain.py mode6.py truck_run.py probe.py consult.py history.py references.py visuals.py test_scope.py test_discovery.py arrow.svg mark.svg requirements.txt README.md CODEX_HANDOFF.md "$target/"
+    cp Frontier-4S021-Signal-Guide.html stationary.py app.py backup_tab.py rom_backup.py test_backup.py tires.py test_tires.py active.py active_tab.py evidence.py test_active.py review.py test_review.py lab.py discovery.py virtual_ecu.py drivetrain.py mode6.py truck_run.py probe.py consult.py history.py references.py visuals.py test_scope.py test_discovery.py arrow.svg mark.svg requirements.txt README.md CODEX_HANDOFF.md "$target/"
     mkdir -p "$target/tools"
     cp tools/INSPECTION.md tools/inventory.csv tools/get_tools.py "$target/tools/"
 fi

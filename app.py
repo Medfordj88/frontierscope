@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 import review
+import stationary
 import mode6
 import truck_run
 from tires import TireDialog, Correction
@@ -140,8 +141,8 @@ class ReviewTask(QThread):
                 fresh = True
                 if self.action == "import":
                     run, fresh = review.import_csv(h, self.arg)
-                elif self.action == "demo":
-                    run = review.demo_run(h)
+                elif self.action in ("demo", "parked"):
+                    run = review.demo_run(h, self.action == "parked")
                 else:
                     run = self.arg
                 self.result = run, fresh, review.analyze(h.rows(run))
@@ -158,7 +159,7 @@ class DriveReview(QDialog):
         self.resize(865, 510)
         self.result = result
         self.run, _, self.source, *_ = session
-        self.jump = None
+        self.jump = self.bit_jump = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(11)
@@ -176,9 +177,9 @@ class DriveReview(QDialog):
                 f"{result.gaps} gaps over 250 ms   •   Longest interval {result.longest * 1000:,.0f} ms   •   Switch bytes present {sum(k in result.stats for k in SWITCH_KEYS)} of 4"
             )
         )
-        explanation = label(result.explanation(), "")
-        explanation.setWordWrap(True)
-        layout.addWidget(explanation)
+        self.explanation = label(result.explanation(), "")
+        self.explanation.setWordWrap(True)
+        layout.addWidget(self.explanation)
         self.pages = QTabWidget()
         layout.addWidget(self.pages)
         self.sections = [
@@ -213,6 +214,7 @@ class DriveReview(QDialog):
                 ],
                 result.channels(),
             ),
+            ("TCC patterns", stationary.HEADERS, result.parked.rows()),
         ]
         for title, headers, rows in self.sections:
             grid = table(headers)
@@ -223,6 +225,10 @@ class DriveReview(QDialog):
             self.pages.addTab(grid, f"{title}  ({len(rows)})")
         self.events = self.pages.widget(0)
         self.events.cellDoubleClicked.connect(lambda *_: self.open_event())
+        self.parked = self.pages.widget(3)
+        self.parked.cellDoubleClicked.connect(lambda *_: self.open_event())
+        if self.parked.rowCount():
+            self.parked.selectRow(0)
         self.help = label("")
         self.help.setWordWrap(True)
         layout.addWidget(self.help)
@@ -239,22 +245,42 @@ class DriveReview(QDialog):
         if result.events:
             self.events.selectRow(0)
         else:
-            self.pages.setCurrentIndex(2)
+            self.pages.setCurrentIndex(
+                3 if any(k in result.stats for k in SWITCH_KEYS) else 2
+            )
         self.show_help()
 
     def show_help(self):
         index = self.pages.currentIndex()
-        self.jump_button.setEnabled(index == 0 and bool(self.result.events))
+        parked = index == 3
+        self.explanation.setText(
+            self.result.parked.summary(self.result.stats)
+            if parked
+            else self.result.explanation()
+        )
+        self.jump_button.setText("Replay bit" if parked else "Replay event")
+        self.jump_button.setEnabled(
+            (index == 0 and bool(self.result.events))
+            or (parked and bool(self.parked.rowCount()))
+        )
         info = [
             "Estimates only. RPM cannot confirm converter lockup. Replay highlights the step and plots the highest-ranked changing bit when available.",
             "Counts show the bit state on the side closer to the RPM reference. Only stable changes count. Coincidence does not identify a solenoid.",
             "Only populated channels appear. Missing cells stay blank in recordings. Raw values are decimal bytes.",
+            "Counts cover idle → 2,000 rpm → idle. Each hold needs 1 s at zero speed above 158 °F. Other includes noise. Throttle and EGR can mimic the pattern. Lockup remains unknown.",
         ][index]
         if "demo" in self.source.lower():
             info = "SIMULATION   /   " + info
         self.help.setText(info)
 
     def open_event(self):
+        if self.pages.currentIndex() == 3:
+            row = self.parked.currentRow()
+            if row >= 0:
+                name = self.parked.item(row, 0).text()
+                self.bit_jump = name, self.result.parked.first[name]
+                self.accept()
+            return
         i = self.events.currentRow()
         if i >= 0:
             self.jump = self.result.events[i]
@@ -283,6 +309,7 @@ class DriveReview(QDialog):
                 r = self.result
                 writer.writerow([r.samples, r.duration, r.gaps, round(r.longest, 5)])
                 writer.writerow([r.explanation()])
+                writer.writerow(["TCC patterns", r.parked.summary(r.stats)])
                 for title, headers, rows in self.sections:
                     writer.writerow([])
                     writer.writerow([title])
@@ -388,7 +415,7 @@ class Window(QWidget):
         self.history = History(folder / "sessions.sqlite")
         self.settings = QSettings(str(folder / "display.ini"), QSettings.IniFormat)
         self.tires = Correction.load(self.settings)
-        self.setWindowTitle("FrontierScope 0.11.1   •   2000 Frontier XE")
+        self.setWindowTitle("FrontierScope 0.12   •   2000 Frontier XE")
         self.setWindowIcon(QIcon(str(ROOT / "mark.svg")))
         self.resize(1160, 745)
         self.worker = self.recording = self.replay = None
@@ -657,25 +684,30 @@ class Window(QWidget):
             )
         dlg = DriveReview(self, self.index[i], result)
         dlg.exec()
-        event = dlg.jump
+        event, bit_jump = dlg.jump, dlg.bit_jump
         dlg.deleteLater()
-        if event:
+        if event or bit_jump:
             self.load()
             self.pause()
             self.span.setCurrentText("10 s")
-            self.trans_plot.marker = event.time
+            if bit_jump:
+                name, when = bit_jump
+                message = f"Bit {name}   •   First matching 2,000 rpm hold"
+            else:
+                name = next(
+                    (n for n, *_ in result.rankings() if n in event.changes), None
+                )
+                when = event.time
+                message = f"Estimated RPM event   •   {event.direction} {event.reference} reference"
+            self.trans_plot.marker = when
             trace = 0
-            for name, *_ in result.rankings():
-                if name in event.changes:
-                    reg, bit = name.split(".")
-                    trace = 1 + SWITCH_KEYS.index("raw" + reg.lower()) * 8 + int(bit)
-                    break
+            if name:
+                reg, bit = name.split(".")
+                trace = 1 + SWITCH_KEYS.index("raw" + reg.lower()) * 8 + int(bit)
             self.trans_trace.setCurrentIndex(trace)
             self.tabs.setCurrentWidget(self.trans_page)
-            self.slider.setValue(round((event.time + 2) * 1000))
-            self.foot.setText(
-                f"Estimated RPM event at {event.time:.2f} s   •   {event.direction} {event.reference} reference   •   TCC unverified"
-            )
+            self.slider.setValue(round((when + (5 if bit_jump else 2)) * 1000))
+            self.foot.setText(f"{message} at {when:.2f} s   •   TCC unverified")
 
     def build_history(self):
         l = self.page("Recordings")
@@ -699,9 +731,10 @@ class Window(QWidget):
         l.addWidget(self.sessions)
         l.addLayout(
             line(
-                label("Double-click to replay. Ctrl-click two sessions to compare."),
+                label("Double-click to replay. Ctrl-click two to compare."),
                 None,
                 button("Load truck run", self.truck_replay),
+                button("TCC demo", lambda: self.review_session("parked")),
                 button("Demo drive", lambda: self.review_session("demo")),
             )
         )
@@ -983,6 +1016,7 @@ class Window(QWidget):
                 label("ED   /   Read support", "title"),
                 None,
                 self.survey_status,
+                button("Signal guide", self.signal_guide),
                 self.survey_button,
             )
         )
@@ -996,6 +1030,15 @@ class Window(QWidget):
         )
         layout.addWidget(self.registers)
         self.reset_survey()
+
+    def signal_guide(self):
+        path = ROOT / "Frontier-4S021-Signal-Guide.html"
+        if not path.is_file() or not QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(path))
+        ):
+            self.foot.setText(
+                f"Open {path.name} from the extracted package in your browser."
+            )
 
     def reset_survey(self):
         self.checked_regs = {}
@@ -1191,6 +1234,13 @@ class Window(QWidget):
             self.port.setItemData(self.port.count() - 1, desc, Qt.ToolTipRole)
         if old and self.port.findData(old) > 0:
             self.port.setCurrentIndex(self.port.findData(old))
+        elif (
+            len(found) == 1
+            and found[0][0].startswith("/dev/ttyUSB")
+            and "FT232" in found[0][1].upper()
+        ):
+            # Prefill only. No port open or handshake until a user action.
+            self.port.setCurrentIndex(1)
         self.port.blockSignals(False)
         self.port_status()
 

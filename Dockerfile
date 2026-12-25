@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /workspace
 COPY requirements.txt requirements-docker.txt ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements-docker.txt
-COPY *.py *.svg ./
+COPY *.py *.svg *.html ./
 USER 1000:1000
 RUN python -c "from app import application; app = application()"
 CMD ["python", "-m", "unittest", "-v"]

@@ -1,6 +1,17 @@
-# FrontierScope 0.11.1 • Zorin Linux preview
+# FrontierScope 0.12 • Zorin Linux preview
 
 Read-only diagnostics for a 2000 Nissan Frontier XE KA24DE. The 0.5 app connected on Linux and read 10 live engine channels. The additional raw register combinations and Discovery workflow have been tested with a virtual ECU. Truck validation is pending.
+
+## What's new in 0.12
+
+1. Open Recordings → TCC demo. The app stores a simulated 21-second example once, then opens the review. It uses no USB port. Expect three complete cycles and two synthetic matches. Select a row and use Replay bit to inspect its first match. Byte 21 bit 5 is an invented example.
+2. For saved data select an engine session in Recordings → Review → TCC patterns. Import CSV also opens Review. Use a full Transmission ED recording with speed, coolant, RPM and switch bytes. Mark buttons and Discovery CSV summaries aren't needed. Export review includes the result. Existing recordings and tire preferences stay in the usual location.
+3. Discovery → Exit demo returns to the live controls. Only simulated marks can be replaced by starting an ED capture. Real marks still require a manual reset. A single Linux ttyUSB adapter described as FT232 is preselected. Check the selected device before connecting. Multiple ports require a choice on first detection.
+4. Registers → Signal guide opens the included offline HTML in your browser. If Docker has no browser, open the HTML from the extracted folder on the host.
+
+The full review compares stable idle → high → idle holds in both polarities. Each hold needs at least one second in the RPM ranges below. Gaps over 250 ms, movement, missing RPM, speed or coolant, coolant at or below 158 °F, or RPM outside 600–2,400 break a sequence. Each transition can take up to five seconds. Other counts include unchanged, unstable and one-way changes. Missing counts indicate a switch byte missing from a hold. Only bits that reverse at least once are listed. The live graph still displays a shorter two-band comparison.
+
+Generic switch hints flag possible alternative explanations including throttle and EGR. [Nissan EC-412](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf#page=412) describes the command logic. The app cannot establish the TCC register, solenoid condition or actual clutch engagement. Use the offline demo if the truck cannot be secured. No changes were made to the vehicle protocol.
 
 ## ECU Backup • experimental read only
 
@@ -83,7 +94,7 @@ Close the old app and run `bash install.sh` from the extracted folder. Your loca
 
 1. With no cable connected, open **Discovery → Run indoor test**. FrontierScope creates a private virtual serial pair, initializes ED, reads the 32-byte fixture and requests two different streams. It toggles a synthetic switch twice and separately changes an unrelated bit.
 2. In Signal finder, look for **13.5**. This means hexadecimal byte 13, bit 5, with bit 0 the least significant. This example was deliberately injected. It does not identify anything on the truck.
-3. Change Rank bits to Compare bytes to see the change from 0 to 32. Export CSV saves both rankings and the individual sample windows. The file labels the simulation. Reset marks allows a new test.
+3. Change Rank bits to Compare bytes to see the change from 0 to 32. Export CSV saves both rankings and the individual sample windows. The file labels the simulation. Exit demo clears the simulated marks. Start ED capture can also replace this example once a port is selected.
 4. Use the selector beside Discovery to open **Virtual ECU**. Look for Stream, Added and Removed in the log. These are the addresses that the reader requested. USB detection and the green connection lamp are independent of this simulator.
 
 ### Bring your own client on Linux

@@ -243,9 +243,15 @@ class Discovery(QWidget):
         replay = w.source == "Replay"
         live = w.source == "DDL1"
         idle = not (w.worker or w.recording or self.test or replay)
-        self.start.setEnabled(bool(idle and not self.server and not self.marks))
+        simulated = self.source_id == "simulation"
+        self.start.setEnabled(
+            bool(idle and not self.server and (not self.marks or simulated))
+        )
+        self.reset.setText("Exit demo" if simulated else "Reset marks")
         self.start.setToolTip(
-            "Reset old marks and stop any previous session before starting a new capture."
+            "Replaces the simulated example with a new session."
+            if simulated
+            else "Reset old marks and stop any previous session before starting a new capture."
         )
         self.stream.setEnabled(self.start.isEnabled())
         self.try_it.setEnabled(bool(idle and not self.server and not self.marks))
@@ -261,7 +267,11 @@ class Discovery(QWidget):
         has_raw = bool(w.rows and any(k in w.rows[-1][1] for k in discovery.RAW))
         for button in (self.off, self.on):
             button.setEnabled(bool(good and has_raw))
-        if good and not has_raw:
+        if simulated:
+            for button in (self.off, self.on):
+                button.setEnabled(False)
+            guide = "Click Exit demo to clear the example, or Start ED capture to replace it with live readings."
+        elif good and not has_raw:
             guide = (
                 "No raw bytes in this recording. Replay a Switch bytes, RL4R01A or Extra bytes session."
                 if replay
@@ -284,7 +294,7 @@ class Discovery(QWidget):
         self.guide.setText(guide)
         self.reset.setEnabled(bool(self.marks and not self.test))
         self.undo.setEnabled(bool(self.marks and self.source_id != "simulation"))
-        self.guide.setVisible(self.source_id != "simulation")
+        self.guide.setVisible(True)
         self.event.setEnabled(not self.marks and not self.test)
         self.event.setVisible(self.source_id != "simulation")
         self.export.setEnabled(bool(self.marks))
@@ -306,7 +316,7 @@ class Discovery(QWidget):
         w = self.host
         if self.server or self.test or w.worker or w.recording or w.source == "Replay":
             return
-        if self.marks:
+        if self.marks and self.source_id != "simulation":
             self.note.setText("Export or reset the current marks first.")
             return
         if not w.port.currentData():
@@ -314,6 +324,8 @@ class Discovery(QWidget):
                 "Choose your USB port above first. For an offline demonstration use Run indoor test."
             )
             return
+        if self.source_id == "simulation":
+            self.clear()
         w.modulebox.setCurrentText(ENGINE)
         w.timing.setCurrentIndex(0)
         w.id_layout.setCurrentText("Auto")
@@ -399,7 +411,7 @@ class Discovery(QWidget):
             )
         self.export.setEnabled(bool(self.marks))
         if self.source_id == "simulation":
-            msg = "Indoor test passed. We toggled synthetic byte 13, bit 5. This demonstrates the method only. Reset marks before analyzing real data."
+            msg = "Indoor test passed. The example toggled byte 13, bit 5. Mark buttons need a live or recorded stream."
         elif not self.marks:
             msg = "Mark both OFF and ON to compare readings. Export CSV before resetting or closing."
         elif not n or n == len(self.marks):

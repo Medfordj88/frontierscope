@@ -716,6 +716,10 @@ class Desktop(unittest.TestCase):
             self.assertEqual(len(w.history.runs()), 0)
             self.assertLess(w.lights.level, 2)
             self.assertTrue(w.find_ecu.isEnabled())
+            self.assertEqual(lab.reset.text(), "Exit demo")
+            self.assertTrue(lab.start.isEnabled())
+            self.assertFalse(lab.on.isEnabled())
+            self.assertIn("Exit demo", lab.guide.text())
             lab.mode.setCurrentIndex(1)
             self.assertEqual(lab.results.item(0, 0).text(), "13")
             lab.reset.click()
@@ -1075,6 +1079,82 @@ class Desktop(unittest.TestCase):
             self.assertIn("ID ED replied", w.id_result.text())
             self.assertIn("ID read failed", w.id_result.text())
             self.assertTrue(w.connect.isEnabled())
+
+    def test_prefill_one_ft232_never_opens_port(self):
+        w = self.w
+        entry = ("/dev/ttyUSB0", "FT232R USB UART - FT232R USB UART")
+        with (
+            patch("app.ports", return_value=[entry]) as listing,
+            patch("app.Interface") as interface,
+            patch("serial.Serial") as port,
+        ):
+            w.refresh_ports()
+            self.assertEqual(w.port.currentData(), entry[0])
+            self.assertEqual(w.lights.level, 1)
+            listing.return_value = []
+            w.scan()
+            listing.return_value = [entry, ("/dev/ttyUSB1", "FT232R USB UART")]
+            w.scan()
+            self.assertIsNone(w.port.currentData())
+            interface.assert_not_called()
+            port.assert_not_called()
+
+    def test_replace_indoor_only_on_explicit_capture(self):
+        w = self.w
+        lab = w.lab
+        w.tabs.setCurrentWidget(lab)
+        lab.source_id = "simulation"
+        lab.marks = [(0, 0, {"raw13": (0,) * 10})]
+        lab.refresh()
+        with patch.object(w, "begin") as begin, patch("app.ports", return_value=[]):
+            w.refresh_ports()
+            lab.start.click()
+            self.assertTrue(lab.marks)
+            begin.assert_not_called()
+            w.port.addItem("virtual", "virtual")
+            w.port.setCurrentIndex(1)
+            lab.start.click()
+            begin.assert_called_once()
+            self.assertFalse(lab.marks)
+            self.assertIsNone(lab.source_id)
+
+    def test_parked_review_export_and_replay(self):
+        from app import DriveReview
+
+        w = self.w
+        w.tabs.setCurrentIndex(2)
+        path = Path(self.tmp.name) / "parked.csv"
+
+        def select(dialog):
+            self.assertEqual(dialog.pages.currentIndex(), 3)
+            self.assertIn("3 complete cycles", dialog.explanation.text())
+            self.assertIn("SIMULATION", dialog.help.text())
+            self.assertEqual(dialog.parked.rowCount(), 2)
+            for i in range(2):
+                if dialog.parked.item(i, 0).text() == "21.5":
+                    dialog.parked.selectRow(i)
+            dialog.export_report()
+            dialog.jump_button.click()
+
+        with (
+            patch.object(DriveReview, "exec", select),
+            patch("app.QFileDialog.getSaveFileName", return_value=(str(path), "")),
+            patch("app.Interface", side_effect=AssertionError("No vehicle I/O")),
+        ):
+            w.review_session("parked")
+        self.assertIn("TCC patterns", path.read_text())
+        self.assertIn("Demo parked", path.read_text())
+        self.assertEqual(w.trans_trace.currentText(), "Byte 21 • bit 5")
+        self.assertTrue(w.paused)
+        self.assertEqual(w.trans_plot.marker, 3)
+        self.assertLess(w.lights.level, 2)
+
+    def test_signal_guide(self):
+        with patch("app.QDesktopServices.openUrl", return_value=True) as op:
+            self.w.signal_guide()
+            path = Path(op.call_args[0][0].toLocalFile())
+            self.assertTrue(path.is_file())
+            self.assertIn("TCC SOL/V", path.read_text())
 
     def test_hotplug(self):
         w = self.w
