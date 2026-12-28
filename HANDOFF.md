@@ -4,6 +4,10 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Private FrontierScope-0.16.zip adds storage.py and Save settings in Recordings and Dual Discovery. Documents is the shared default. Timestamped autosave is enabled by default, with rolling 10-second dual CSV checkpoints and final report/log, dashboard session CSV on completion, active checks and discovery marks. Existing replay database stays in place. Dual Values shows ED P/N input. Linux offscreen unittest suite passed 170 tests. Saved and reloaded the third dual capture offline with identical rows. Field validation of this build and Windows testing pending. The capture had only three OBD channels and no fuel trims. R13.4 followed by R1E.7 is consistent with A/C request and relay activity, pending repetition. Next capture all supported channels for trims and check closed loop. Unified dashboard and Mini-VCI ISO 9141-2 support remain open.
+
+## 0.15.1 field validation
+
 2026-12-28 — Confirmed simultaneous 14-pin ED and Bluetooth VP11 Mode 01 recording on the truck. Offline CSV review using dual.restore and field_check.paired found 3,169 ED frames and 118 OBD samples. Median paired RPM difference zero, maximum absolute difference 37.5 rpm. Two reported stationary P to D cycles with brake applied match repeated R13 bit 2 (mask 0x04) transitions. Strong P/N candidate, not proof of individual gears, brake or TCC. Follow-up controlled P–R–N–D–N–P test with three brake presses in Park strongly supports R13 bit 2 as P/N on this truck. High in Park and Neutral, low in Reverse and Drive. A brief low pulse returning to Park is consistent with passing Reverse. No distinct brake or individual gear signal identified in this selection. Second dual capture reviewed offline with dual.restore and field_check.paired. Next label the bit as P/N input in the display, preserve raw transitions, and avoid inferring specific gear, brake or safety interlock status. Keep recordings private.
 
 ## 0.15.1 checkpoint
@@ -94,3 +98,4 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 - 2026-12-28 — Private 0.14 native Linux Mini-VCI preview, verified offline. See current checkpoint above.
 - 2026-12-28 — Private 0.15 ELM survey and comparison reports verified offline. See current checkpoint above.
 - 2026-12-28 — Private 0.15.1 Linux port filtering and Mini-VCI inventory guidance.
+- 2026-12-28 — Private 0.16 shared save settings, timestamped autosaves and ED P/N indicator.
