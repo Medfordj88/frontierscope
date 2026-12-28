@@ -1,6 +1,6 @@
 # FrontierScope | Living project handoff
 
-Updated 2026-12-24. Start here before changing code. This document on main tracks work across branches and private release packages. The README and CODEX_HANDOFF on a particular branch describe that branch only.
+Updated 2026-12-27. Start here before changing code. This document on main tracks work across branches and private release packages. The README and CODEX_HANDOFF on a particular branch describe that branch only.
 
 ## Where to resume
 
@@ -70,3 +70,5 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 
 - 2026-12-24 — Established living handoff from the 0.12 private release and independent capture review. Baseline tests passed. First pending work is the offline D0 decoder and candidate comparison.
 - 2026-12-24 — Published the 0.12 source and three onboarding documents on frontier-0.12, based on frontier-0.11.1. Use START_HERE.md there. No application changes or new hardware validation.
+
+- 2026-12-27 — Private FrontierScope-Adapter-Check.zip, standalone companion based on 0.12. Source remains in the private ZIP. Copy adapters.py, adapter_window.py, test_adapters.py, ADAPTERS.md and Start Adapter Check.cmd into a 0.12 checkout for development. Run python adapters.py for passive USB, serial and Windows J2534 inventory, then select one trusted adapter. ELM Mode 01 support maps and ED one-sample RPM are opt-in ECU reads. J2534 04.04 checks versions and opens ISO9141/14230 channels only. 05.00 is inventory only. No J2534 ECU exchange. QT_QPA_PLATFORM=offscreen python -m unittest -v passed 131 tests including 10 adapter checks. Rechecked 10 after making simulator test optional for standalone ZIP. Linux offscreen inventory and JSON export verified. No physical or Windows results. Next check Windows inventory, then separately test ELM, FTDI, Mini-VCI and DiCE with key on and engine stopped. Keep local reports private. Original 0.13 milestones remain open.
