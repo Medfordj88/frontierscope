@@ -4,6 +4,10 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Next priority is Android discovery and mapping on Galaxy S25 Ultra. Private FrontierScope-Antigravity-Android.zip contains root START_HERE.md, AGENTS.md, HANDOFF.md, ANDROID.md, a desktop 0.16 reference tree, four private CSV fixtures, expected.json and verify.py. Extract outside Git. The 170 desktop tests passed again on Linux. Fixture checks matched desktop restore across 15,617 grouped samples. First milestone is offline import, timeline, markers and compatible export, then dedicated FTDI ED over USB host plus VP11 classic Bluetooth, independent and concurrent. Preserve timestamped local autosaves and configurable Documents exports. No Android branch, implementation or APK created by this handoff. Keep personal captures and the private release out of the public repo.
+
+## Desktop checkpoint
+
 2026-12-28 — Defrost follow-up supports the candidate A/C request and relay command mapping. R13.4 led R1E.7 by 0.22–0.29 s on all three edges. Both cycled with idle speed. One complete command cycle is insufficient to diagnose short cycling or verify mechanical clutch operation. Preserve these as inferred signals.
 
 
