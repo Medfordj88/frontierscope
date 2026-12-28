@@ -4,6 +4,10 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Private FrontierScope-0.15.1.zip filters legacy /dev/ttyS slots from Dual Discovery and Adapter check. Use FRONTIERSCOPE_ALL_PORTS=1 for legacy UARTs. Adapter check now directs Linux Mini-VCI users to Dual Discovery. 34 targeted Linux offscreen tests passed across test_mvci, test_adapters, test_dual_gui and test_field, including simulated 32-slot inventory with one M-VCI. The 0.15 screenshot confirmed passive detection only. Next run Test USB with ED and ELM Off, then follow the 0.15 vehicle plan. Physical validation of this patch pending.
+
+## 0.15 checkpoint
+
 2026-12-28 — Private FrontierScope-0.15.zip builds on 0.14. Start with START_HERE.md. Dual Discovery / VCI adds Check ELM protocol, Save ELM JSON, Review JSON and a text Report for supported Mode 01 samples or paired ED/OBD differences. See field_check.py and test_field.py. Linux QT_QPA_PLATFORM=offscreen python -m unittest -v passed 165 tests. A separate simulated GUI check saved and reopened a mock ELM snapshot and reviewed the demo. No physical or Windows validation for 0.15. Next check the ELM alone, parked with ignition on and engine off. Keep reports private. Protocol 3 or 4 requires slow init outside the current native mode. Protocol 5 warrants a separate Mini-VCI trial after USB verification. Vehicle access remains unconfirmed.
 
 ## 0.14 checkpoint
@@ -16,7 +20,7 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 The verified 0.12 source is on branch `frontier-0.12` with the project at repository root. Its 44 original files come from FrontierScope-0.12.zip (SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b). Main still holds the older 0.4 application. Fetch remote refs before starting and preserve newer local changes. The private bundle adds a capture checker, raw captures, A/C comparison and inspection notes. Those are optional for offline development.
 
-The private 0.15 milestone supersedes the earlier offline plan below. The public application baseline remains 0.12. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
+The private 0.15.1 milestone supersedes the earlier offline plan below. The public application baseline remains 0.12. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
 
 ## Baseline verification and startup
 
@@ -85,3 +89,4 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 - 2026-12-27 — Verified private 0.13 dual discovery build offline. See current checkpoint above.
 - 2026-12-28 — Private 0.14 native Linux Mini-VCI preview, verified offline. See current checkpoint above.
 - 2026-12-28 — Private 0.15 ELM survey and comparison reports verified offline. See current checkpoint above.
+- 2026-12-28 — Private 0.15.1 Linux port filtering and Mini-VCI inventory guidance.
