@@ -4,9 +4,11 @@ Updated 2026-12-27. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-27 — Private FrontierScope-0.13.zip builds on frontier-0.12. Start with START_HERE.md in that ZIP. Includes the adapter checker, Windows launcher, ELM Mode 01 live polling, individual or paired ED/ELM logging, raw CSV review, automatic byte/bit comparisons and warm-cycle review. Dual Discovery → Offline example needs no hardware. Targets checks the 4S021 D0 layout, then 20 and 31 separately before streaming accepted candidates. No TCC address is confirmed. No physical or Windows validation. Linux QT_QPA_PLATFORM=offscreen python -m unittest -v passed 144 tests including two simulated serial endpoints, stop, export and reload. Next verify actual port assignments and standalone reads before testing concurrent sessions. J2534 remains driver-only. Keep recordings private.
+
 The verified 0.12 source is on branch `frontier-0.12` with the project at repository root. Its 44 original files come from FrontierScope-0.12.zip (SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b). Main still holds the older 0.4 application. Fetch remote refs before starting and preserve newer local changes. The private bundle adds a capture checker, raw captures, A/C comparison and inspection notes. Those are optional for offline development.
 
-First objective is the 0.13 offline TCC investigation. No 0.13 feature is claimed complete. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
+The private 0.13 milestone supersedes the earlier offline plan below. The public application baseline remains 0.12. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
 
 ## Baseline verification and startup
 
@@ -46,7 +48,7 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 | Recordings | history.py, tires.py, mode6.py | SQLite compatibility, display-only tire correction, offline Mode 6 |
 | Simulator and backup | active.py, active_tab.py, rom_backup.py, backup_tab.py | no hardware activation, two-pass verification and partial-file handling |
 
-## Next milestones and acceptance criteria
+## Original milestones and acceptance criteria
 
 1. Add a pure offline D0 decoder and tests using truck_run.ID_FRAME. Preserve raw values. Test short, malformed, unknown and alternate variants. Present capability hints separately from observed replies, correlations and confirmed meanings. Preserve the original 40-probe fixture and make synthetic accepted/rejected results configurable.
 2. Add an optional targeted read-only ED survey for 20 and 31 hex. No automatic hardware access on launch. Gate on identified idle engine connection. Distinguish rejection, no reply, malformed echo, cancellation and accepted. Recover or stop cleanly. Do not inject unverified bytes into existing streams. Add fake transport tests checking the exact outbound sequence and failure paths.
@@ -72,3 +74,4 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 - 2026-12-24 — Published the 0.12 source and three onboarding documents on frontier-0.12, based on frontier-0.11.1. Use START_HERE.md there. No application changes or new hardware validation.
 
 - 2026-12-27 — Private FrontierScope-Adapter-Check.zip, standalone companion based on 0.12. Source remains in the private ZIP. Copy adapters.py, adapter_window.py, test_adapters.py, ADAPTERS.md and Start Adapter Check.cmd into a 0.12 checkout for development. Run python adapters.py for passive USB, serial and Windows J2534 inventory, then select one trusted adapter. ELM Mode 01 support maps and ED one-sample RPM are opt-in ECU reads. J2534 04.04 checks versions and opens ISO9141/14230 channels only. 05.00 is inventory only. No J2534 ECU exchange. QT_QPA_PLATFORM=offscreen python -m unittest -v passed 131 tests including 10 adapter checks. Rechecked 10 after making simulator test optional for standalone ZIP. Linux offscreen inventory and JSON export verified. No physical or Windows results. Next check Windows inventory, then separately test ELM, FTDI, Mini-VCI and DiCE with key on and engine stopped. Keep local reports private. Original 0.13 milestones remain open.
+- 2026-12-27 — Verified private 0.13 dual discovery build offline. See current checkpoint above.
