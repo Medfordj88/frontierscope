@@ -4,6 +4,10 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Private FrontierScope-0.15.zip builds on 0.14. Start with START_HERE.md. Dual Discovery / VCI adds Check ELM protocol, Save ELM JSON, Review JSON and a text Report for supported Mode 01 samples or paired ED/OBD differences. See field_check.py and test_field.py. Linux QT_QPA_PLATFORM=offscreen python -m unittest -v passed 165 tests. A separate simulated GUI check saved and reopened a mock ELM snapshot and reviewed the demo. No physical or Windows validation for 0.15. Next check the ELM alone, parked with ignition on and engine off. Keep reports private. Protocol 3 or 4 requires slow init outside the current native mode. Protocol 5 warrants a separate Mini-VCI trial after USB verification. Vehicle access remains unconfirmed.
+
+## 0.14 checkpoint
+
 2026-12-28 — Private FrontierScope-0.14.zip builds on the private 0.13 package. See START_HERE.md. Linux Mini-VCI support uses the user's existing libMVCI.so via its J2534 API in a separate process. Run bash start-zorin.sh --usb or choose Dual Discovery / VCI → Test USB. Vehicle reads are opt-in ISO 14230 fast init and Mode 01 only, with optional ED pairing and existing CSV review. No slow init or ISO 9141-2. Files include mvci.py, test_mvci.py and dual_window.py. Hardware evidence is limited to two user-reported upstream USB-only mvci_test runs with successful adapter replies. The sample targets a specific controller and never demonstrated Nissan communication. No truck or actual 0.14 USB validation yet. Linux QT_QPA_PLATFORM=offscreen python -m unittest -v passed 155 tests. A simulated C library exercised the isolated worker including handshake, PID bitmap, RPM and shutdown. Next verify USB on Zorin then independently check actual OBD protocol with ELM before any paired capture.
 
 ## Prior release
@@ -12,7 +16,7 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 The verified 0.12 source is on branch `frontier-0.12` with the project at repository root. Its 44 original files come from FrontierScope-0.12.zip (SHA-256 7f222cde8cf147f792ca325746460c0fab519563197e8248590556119e3b226b). Main still holds the older 0.4 application. Fetch remote refs before starting and preserve newer local changes. The private bundle adds a capture checker, raw captures, A/C comparison and inspection notes. Those are optional for offline development.
 
-The private 0.14 milestone supersedes the earlier offline plan below. The public application baseline remains 0.12. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
+The private 0.15 milestone supersedes the earlier offline plan below. The public application baseline remains 0.12. Keep the native Python/PySide6 desktop app and existing FTDI path. Longer-term goals are factory diagnostic coverage for the 2000.0 US Frontier XE KA24DE / RL4R01A, a separate K-line backend, and evaluation of supported factory calibration options. No credible percentage of full factory coverage is available.
 
 ## Baseline verification and startup
 
@@ -80,3 +84,4 @@ Each contributor should read the latest main HANDOFF.md at startup and update it
 - 2026-12-27 — Private FrontierScope-Adapter-Check.zip, standalone companion based on 0.12. Source remains in the private ZIP. Copy adapters.py, adapter_window.py, test_adapters.py, ADAPTERS.md and Start Adapter Check.cmd into a 0.12 checkout for development. Run python adapters.py for passive USB, serial and Windows J2534 inventory, then select one trusted adapter. ELM Mode 01 support maps and ED one-sample RPM are opt-in ECU reads. J2534 04.04 checks versions and opens ISO9141/14230 channels only. 05.00 is inventory only. No J2534 ECU exchange. QT_QPA_PLATFORM=offscreen python -m unittest -v passed 131 tests including 10 adapter checks. Rechecked 10 after making simulator test optional for standalone ZIP. Linux offscreen inventory and JSON export verified. No physical or Windows results. Next check Windows inventory, then separately test ELM, FTDI, Mini-VCI and DiCE with key on and engine stopped. Keep local reports private. Original 0.13 milestones remain open.
 - 2026-12-27 — Verified private 0.13 dual discovery build offline. See current checkpoint above.
 - 2026-12-28 — Private 0.14 native Linux Mini-VCI preview, verified offline. See current checkpoint above.
+- 2026-12-28 — Private 0.15 ELM survey and comparison reports verified offline. See current checkpoint above.
