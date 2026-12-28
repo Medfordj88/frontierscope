@@ -4,6 +4,9 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Defrost follow-up supports the candidate A/C request and relay command mapping. R13.4 led R1E.7 by 0.22–0.29 s on all three edges. Both cycled with idle speed. One complete command cycle is insufficient to diagnose short cycling or verify mechanical clutch operation. Preserve these as inferred signals.
+
+
 2026-12-28 — Private FrontierScope-0.16.zip adds storage.py and Save settings in Recordings and Dual Discovery. Documents is the shared default. Timestamped autosave is enabled by default, with rolling 10-second dual CSV checkpoints and final report/log, dashboard session CSV on completion, active checks and discovery marks. Existing replay database stays in place. Dual Values shows ED P/N input. Linux offscreen unittest suite passed 170 tests. Saved and reloaded the third dual capture offline with identical rows. Field validation of this build and Windows testing pending. The capture had only three OBD channels and no fuel trims. R13.4 followed by R1E.7 is consistent with A/C request and relay activity, pending repetition. Next capture all supported channels for trims and check closed loop. Unified dashboard and Mini-VCI ISO 9141-2 support remain open.
 
 ## 0.15.1 field validation
