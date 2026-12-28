@@ -4,7 +4,7 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
-2026-12-28 — Confirmed simultaneous 14-pin ED and Bluetooth VP11 Mode 01 recording on the truck. Offline CSV review using dual.restore and field_check.paired found 3,169 ED frames and 118 OBD samples. Median paired RPM difference zero, maximum absolute difference 37.5 rpm. Two reported stationary P to D cycles with brake applied match repeated R13 bit 2 (mask 0x04) transitions. Strong P/N candidate, not proof of individual gears, brake or TCC. Next isolate brake in Park and independently confirm Neutral. Keep recordings private.
+2026-12-28 — Confirmed simultaneous 14-pin ED and Bluetooth VP11 Mode 01 recording on the truck. Offline CSV review using dual.restore and field_check.paired found 3,169 ED frames and 118 OBD samples. Median paired RPM difference zero, maximum absolute difference 37.5 rpm. Two reported stationary P to D cycles with brake applied match repeated R13 bit 2 (mask 0x04) transitions. Strong P/N candidate, not proof of individual gears, brake or TCC. Follow-up controlled P–R–N–D–N–P test with three brake presses in Park strongly supports R13 bit 2 as P/N on this truck. High in Park and Neutral, low in Reverse and Drive. A brief low pulse returning to Park is consistent with passing Reverse. No distinct brake or individual gear signal identified in this selection. Second dual capture reviewed offline with dual.restore and field_check.paired. Next label the bit as P/N input in the display, preserve raw transitions, and avoid inferring specific gear, brake or safety interlock status. Keep recordings private.
 
 ## 0.15.1 checkpoint
 
