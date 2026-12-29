@@ -4,13 +4,24 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Next Android milestone, GitHub Releases OTA
+
+Requested design only. This supersedes earlier instructions to configure or host latest.json manually. Continue from private Mobile 0.3.2 (versionCode 6, reported commit b335a17) or newer work. Preserve diagnostics, recording, user settings, package ID and signing identity.
+
+- Automate publishing from the private build workflow on an approved version tag. Run tests and lint, sign the upgrade APK, derive release metadata and SHA-256 from the final artifact, stage a draft, verify assets and publish a versioned stable GitHub Release only after all checks pass. Keep signing material out of Git, APKs and logs.
+- Use a private GitHub release repository for binaries. Keep the public project limited to sanitized documentation for this work. Confirm the private destination and publishing access before release. Never fall back to public distribution. Keep Drive optional for backups.
+- Ship the release source preconfigured. Use one-time authorization with revocable, read-only access or an authenticated backend. Never embed a shared GitHub token in the app. Keep publisher credentials separate. Handle expired access with a clear reconnect action.
+- On launch and periodically when enabled, check for a newer stable Android release. Retain Check now and an automatic-check opt-out. Ignore drafts, prereleases, unrelated assets and equal or older versionCodes. Show version, release notes and Update. No URL entry, manual JSON maintenance or Drive downloads in routine use.
+- Download on user action. Verify size, SHA-256, package ID, signing certificate and increased versionCode before opening the Android installer for user approval. Defer installation during recording or scanning. Keep the current app and data intact if any check fails.
+- Plan a one-time private upgrade for existing manual-feed installs. Test that migration and then a second upgrade through GitHub Releases. Verify authentication failures, offline operation, interrupted downloads, corrupt artifacts, wrong signer, downgrade rejection and preservation of recordings, mappings and folder grants. Record actual device results separately from offline checks.
+
 ### 2026-12-29 — Android 0.3.2 built privately, delivery pending
 
 Antigravity reports android-0.3.2 commit b335a17, versionCode 6, based on 0.3.1 with manual OTA retained. Preserve this source for future development. The latest private Drive package found during review was 0.3.1. The new artifacts, signer and tests have not been independently verified.
 
 Reported changes include All Supported defaults, opt-in migration for existing selections, 17 advertised Mode 01 PIDs with extended JSONL beside desktop-compatible CSV, mixed-rate polling and channel statistics. ED is capped at 16 bytes and omits R29, R2A and R3A in the full group. The builder also reports stricter DTC parsing, adapter ownership locking and full saved scan history. Reported offline results are 39 tests passed including four capture regressions, lint with 10 warnings and zero errors.
 
-Next action — transfer the private package from the build VM. Keep the working feed unchanged while staging. The packaged latest.json has a placeholder APK URL. Verify the existing feed mechanism, test that the updater can fetch the exact signed APK without a browser login and validate size, hash, package, version and signer. Recompute manifest checksum after editing. Do not publish private assets or keys. Confirm upgrade from 0.3.1 and selection migration. Parked checks pending for ED at the cap, VP11 coverage and rates, extended export and reopen, scan contention, retained reports and screen-off recording.
+The packaged 0.3.2 latest.json has a placeholder URL. Use the GitHub Releases plan above for the next build. Confirm upgrade from 0.3.1 and selection migration. Parked checks pending for ED at the cap, VP11 coverage and rates, extended export and reopen, scan contention, retained reports and screen-off recording.
 
 ### Earlier 0.3.2 discovery requirements
 
@@ -176,6 +187,8 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
 
 ## History
+
+- 2026-12-29 — Specified private GitHub Releases OTA and automated publishing. Handoff only. No code, release or hosting changes.
 
 - 2026-12-29 — Recorded reported 0.3.2 offline build. Transfer, OTA delivery and field validation pending.
 
