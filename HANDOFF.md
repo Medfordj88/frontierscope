@@ -4,6 +4,15 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — TCC command evidence from CONSULT III+ 81.11.00
+
+Static analysis only. No installer execution, truck test or release. The supplied package independently supports the earlier ECUTalk lead. Prioritize ED R20.2 (mask 04) for TCC SOL/V. Do not substitute EA 11, ED 1E or ED 1F. The 0.3.6 source reviewed below uses Targets (4S021) for the conditional survey. All Supported omits R20. The earlier 16-byte CSV cannot test it.
+
+- Matched the English DDriver dictionary via ExternalFiles monitor label references to DDL1 ODX variants in BinData.7z. Variant 493 ET5359, 494 ET5619 and 536 ET5881 each require MI20 and CUID12B21. Their serialized bit position 5 is consistent with mask 04 using MSB-first positions, cross-checked against A/C and fuel pump relay positions 0 and 1 (1E.7 and 1E.6). Confirm on hardware. CUID is an availability condition, not live state. Never equate ET numbers directly to dictionary IDs.
+- Variant 493 also associates OD CANCEL S/V with MI20 and CUID12B11 (candidate R20.1), and TCC SWITCH with MI31 and CUID9B21 (candidate R31.2). Vehicle applicability unconfirmed. No literal 4S021 match established. Existing D0 evidence favors the command only.
+- Next test: inspect D0 and the target survey, then collect real R20 frames at warm idle, steady 2,000 RPM and return to idle. Check for repeatable ON/OFF/ON per 2000 KA EC-416, compare polarity and log any rejection separately. Show unavailable if absent. Only promote a verified command mapping with supporting evidence. Command does not prove mechanical lockup. Preserve read-only operation.
+- MCD3 has PassThru and DDL1 references. This does not prove third-party J2534 legacy transport capability.
+
 ### 2026-12-29 — Android discovery correction, supersedes earlier build targets
 
 Reviewed private Android main b11bbc6, version 0.3.6 (10). Preserve newer local work. Check current tags and OTA metadata before choosing the next unused version. This checkpoint is a source review and project update only. No build, publication or new truck test.
