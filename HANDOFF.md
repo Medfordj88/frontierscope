@@ -4,6 +4,10 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Android diagnostic logging issue
+
+A handset screenshot shows a dual-start VP11 0100 UNABLE TO CONNECT while ED produced data. A separate user-stopped session exported less than a second of diagnostic history despite running over a minute. It cannot establish the cause of the earlier error. RecordingService on private main exports the same 600-line buffer used for per-byte ED traffic. Preserve redacted startup, adapter replies, errors and lifecycle entries separately from the rolling byte trace. Test that they survive a full-rate ED stream, checkpoint and final export. Track each adapter independently and preserve healthy capture on peer failure. Startup order remains an unproven hypothesis.
+
 ### 2026-12-29 — Next Android milestone, GitHub Releases OTA
 
 Requested design only. This supersedes earlier instructions to configure or host latest.json manually. Continue from private Mobile 0.3.2 (versionCode 6, reported commit b335a17) or newer work. Preserve diagnostics, recording, user settings, package ID and signing identity.
