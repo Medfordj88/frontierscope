@@ -4,6 +4,15 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Desktop 0.17 diagnostics preview
+
+Private FrontierScope-0.17.zip builds on the private desktop 0.16 package. Start with START_HERE.md there. Preserve newer local work. No public source or installer update. Physical connection remains read-only. No laptop installation or physical truck test in this environment.
+
+- Active Tests compares the 13 existing previews to routine metadata and historical or imported probe evidence. Linux can exercise seven modeled exchanges against an app-owned virtual serial ECU, with reply checks, cancel and release. The other six remain visual previews. History records simulation results and ED reports with existing autosave preferences.
+- P1776 mode on identified 4S021 ED uses D0 hints and live register checks for R20, R31 and R56–58, plus warm stationary comparison of R20.2. An unavailable byte stays absent. CUID and bit interpretations are provisional. No forced lockup. Inspect hits, rejects and raw state transitions on actual hardware before drawing conclusions.
+- Tests passed on Linux offscreen, 170 baseline and 177 after changes. Additional GUI check confirmed virtual serial cancellation, closed port, report reload and preview gating. Layout checked at 1320×740. Windows and physical test behavior unverified.
+- Next work requires verifiable evidence of command values, timing, independent physical feedback, automatic release and connection loss behavior for each actuator. No PCAP echo by itself is authorization to enable a physical command.
+
 ### 2026-12-29 — Bidirectional coverage and P1776 evidence, mobile 0.3.7 (11)
 
 Reviewed CONSULT III+ 81.11.00 DDL1 ExternalFiles, English resources and EV records offline. Compared with the [2000 Frontier KA manual](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf) EC-59, EC-64, EC-65 and EC-416. No vendor code executed, no actuator tests, vehicle writes, app changes or APK release. These are reference identifiers, not verified wire requests. Keep live operation read-only pending separate development and validation.
