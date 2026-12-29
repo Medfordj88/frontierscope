@@ -6,14 +6,22 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 2026-12-28 — Private Android 0.2.0 debug APK and source delivered. Checksums match the supplied manifest. Reviewed source and compared all 33 marker labels and state lists against the brief. Fixture verifier passed four captures (15,617 groups). Antigravity reports 22 tests passed. Independent Android build, upgrade, real vehicle capture and background continuity remain unverified.
 
-Priority fixes for the next private build
+## Android 0.2.1 handoff
 
-- Keep a redacted startup diagnostic even with zero samples. Surface the actual 0100 result from initializeElm. The wait display changed but the protocol implementation is unchanged. Compare VP11 solo foreground vs background during initialization and again while streaming. Desktop ISO 9141-2 succeeded. Cause of the handset failure remains unknown.
-- Exclude simulation from vehicle evidence and partition by profile. In Analyzer.aggregateCrossSessionEvidence, count eligible misses before the first match. Test permutations of three matches and one miss. No ordering should qualify as repeatable.
-- Serialize event history, checkpoint and final writes per session. Surface failures and test quick mark/undo across a checkpoint, stop, restart and export. Correct the export success message when autosave is disabled.
-- Connect the marker hide, reorder and custom profile actions to the UI. Test ED alone before paired capture since a VP11 failure currently stops both readers.
+Start from the private 0.2.0 Android source. Keep the desktop project unchanged. Preserve the package ID, signing identity, stored recordings, mappings, folder grants and CSV compatibility. Maintain read-only vehicle access.
 
-Keep source, signing material, captures and APK private.
+Field update — The user reports that the VP11 communication error has not recurred. Switching apps was a possible coincidence. Background behavior remains unverified. Leave initialization, automatic protocol selection and timing unchanged unless new evidence warrants a change.
+
+### Release priorities
+
+1. Protect vehicle evidence. In MainViewModel.recomputeCrossSessionEvidence filter by vehicle profile and exclude simulation before discarding metadata. Keep demo analysis separate. In Analyzer.aggregateCrossSessionEvidence count all eligible trials, including misses before the first match. Exclude unavailable bits, duplicate trials and insufficient windows. Test every ordering of three clean matches and one eligible miss. All must produce the same counts and fail repeatability. Three clean independent matches should still qualify as a candidate. Test mixed simulation, duplicate imports and unrelated profiles.
+2. Protect recordings. In RecordingService and SessionStore use one ordered writer per session for event revisions, undo, checkpoints and finalization. Capture tap time before queueing. Prevent stale writes and drain pending edits before export. Report write failures and distinguish saved locally, export pending, exported and failed. Always release resources. Exercise rapid mark/undo across a 10-second checkpoint, immediate stop, restart and reopen. Verify the exported history matches the local journal. Test storage failure and retry.
+3. Finish live marker controls. Wire toggleMarkerHidden, moveMarkerOrder and saveCustomProfile into the UI. Preserve all 33 defaults and timestamped one-tap marking. Verify persistence after restart and keep retrospective edits distinguishable.
+4. Improve diagnostics. Retain a redacted startup trace even with zero samples, including the 0100 result, stoppedReason, elapsed time and lifecycle transitions. Distinguish absent prompt, unusable response and transport disconnect. No speculative protocol changes. Document paired stop behavior on adapter loss and preserve partial data.
+
+### Acceptance and delivery
+
+Run core tests with all four private captures (15,617 groups), lint and assembleDebug. Report failures, skips and warnings. Verify APK contents and signing continuity. Test an in-place upgrade, ED alone, VP11 alone, then dual recording while parked, including app switching during startup and streaming, screen lock and adapter loss. Label unperformed checks pending. Keep source, APK, signing material and vehicle data private. Deliver the APK, source ZIP, checksums, changelog and test matrix privately. Update this sanitized checkpoint with actual results.
 
 ## Earlier Android planning
 
