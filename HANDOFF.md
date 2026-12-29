@@ -4,6 +4,19 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Private Android 0.2.0 debug APK and source delivered. Checksums match the supplied manifest. Reviewed source and compared all 33 marker labels and state lists against the brief. Fixture verifier passed four captures (15,617 groups). Antigravity reports 22 tests passed. Independent Android build, upgrade, real vehicle capture and background continuity remain unverified.
+
+Priority fixes for the next private build
+
+- Keep a redacted startup diagnostic even with zero samples. Surface the actual 0100 result from initializeElm. The wait display changed but the protocol implementation is unchanged. Compare VP11 solo foreground vs background during initialization and again while streaming. Desktop ISO 9141-2 succeeded. Cause of the handset failure remains unknown.
+- Exclude simulation from vehicle evidence and partition by profile. In Analyzer.aggregateCrossSessionEvidence, count eligible misses before the first match. Test permutations of three matches and one miss. No ordering should qualify as repeatable.
+- Serialize event history, checkpoint and final writes per session. Surface failures and test quick mark/undo across a checkpoint, stop, restart and export. Correct the export success message when autosave is disabled.
+- Connect the marker hide, reorder and custom profile actions to the UI. Test ED alone before paired capture since a VP11 failure currently stops both readers.
+
+Keep source, signing material, captures and APK private.
+
+## Earlier Android planning
+
 2026-12-28 — Private FrontierScope-Mobile-0.2.0-Handoff.zip prepared for Antigravity. This is a brief, not a new build. Start with the private 0.1.0 Android source or newer work. Prioritize live one-tap categorized markers, editable profiles, durable undo, before/after evidence, unexplained bit changes and guided parked discovery. Distinguish absent ED data from zero changes in ELM-only use. Handset screenshot shows Live and ELM initialization through TX 0100. Android ECU replies and paired streaming still need validation. Verified source archive checksum and replay fixture integrity across 15,617 grouped samples. Keep signing material separate and preserve the existing package and signer.
 
 ## Android 0.1.0 baseline
