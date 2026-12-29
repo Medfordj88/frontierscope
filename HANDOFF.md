@@ -4,9 +4,17 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
-### 2026-12-29 — Android discovery defaults requested
+### 2026-12-29 — Android 0.3.2 built privately, delivery pending
 
-Current baseline — FrontierScope Mobile 0.3.1 (versionCode 5) with opt-in verified manual OTA updates. Start from that private source or newer work retaining OTA. Do not rebase onto 0.2.1 or the separate 0.3.0 build. Preserve any work already in progress. Check which historical fault scanner issues remain before applying fixes.
+Antigravity reports android-0.3.2 commit b335a17, versionCode 6, based on 0.3.1 with manual OTA retained. Preserve this source for future development. The latest private Drive package found during review was 0.3.1. The new artifacts, signer and tests have not been independently verified.
+
+Reported changes include All Supported defaults, opt-in migration for existing selections, 17 advertised Mode 01 PIDs with extended JSONL beside desktop-compatible CSV, mixed-rate polling and channel statistics. ED is capped at 16 bytes and omits R29, R2A and R3A in the full group. The builder also reports stricter DTC parsing, adapter ownership locking and full saved scan history. Reported offline results are 39 tests passed including four capture regressions, lint with 10 warnings and zero errors.
+
+Next action — transfer the private package from the build VM. Keep the working feed unchanged while staging. The packaged latest.json has a placeholder APK URL. Verify the existing feed mechanism, test that the updater can fetch the exact signed APK without a browser login and validate size, hash, package, version and signer. Recompute manifest checksum after editing. Do not publish private assets or keys. Confirm upgrade from 0.3.1 and selection migration. Parked checks pending for ED at the cap, VP11 coverage and rates, extended export and reopen, scan contention, retained reports and screen-off recording.
+
+### Earlier 0.3.2 discovery requirements
+
+Original development baseline — FrontierScope Mobile 0.3.1 (versionCode 5) with opt-in verified manual OTA updates. Start from that private source or newer work retaining OTA. Do not rebase onto 0.2.1 or the separate 0.3.0 build. Preserve any work already in progress. Check which historical fault scanner issues remain before applying fixes.
 
 2026-12-29 — Confirmed the 0.3.1 source archive and APK are present in private Drive. The release manifest versionCode is 5 and its SHA-256 matches the APK metadata. OTA installation has not been independently tested.
 
@@ -168,6 +176,8 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
 
 ## History
+
+- 2026-12-29 — Recorded reported 0.3.2 offline build. Transfer, OTA delivery and field validation pending.
 
 - 2026-12-29 — Corrected discovery handoff to 0.3.1 with OTA. Verified manifest against APK metadata. Documentation only.
 
