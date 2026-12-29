@@ -4,11 +4,21 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Next build, CONSULT faults and recording reliability
+
+Verified private Android main declares 0.3.4 (versionCode 8). Start from that tree or newer work. Target 0.3.5 (9) if unused. These requirements supersede the earlier private-binary OTA plan. Preserve the documented anonymous updater using frontierscope-mobile-apk for signed APKs and public release metadata only. Keep Android source and CI private. No phone tokens, login or URL setup. No new build or field test performed for this checkpoint.
+
+1. Faults tab — add 14-pin CONSULT engine only, existing 16-pin generic OBD-II only, and Combined. Each solo mode works without the other adapter. Lock against recording and overlapping scans. Run combined scans sequentially with bounded timeouts, independent outcomes, cancellation and cleanup. Preserve the successful result if the other fails.
+2. Port desktop 0.16 consult.py codes() and describe() as an experimental read-only engine D1 operation. Reuse validated ED initialization, send D1, expect 2E, start F0, read one FF length payload frame (1–64 bytes) independently of monitor register count, then stop 30 and drain using existing cleanup even on failure. Preserve raw bytes and timing. Treat exact 55 00 as a provisional no-fault indicator limited to this D1 set. Show other complete pairs as raw code and counter bytes. Keep unknown, malformed, unsupported, incomplete and timed-out responses distinct from clean results. Hardware support on the target ECU remains unverified. No clearing, writes, active tests or additional module probes.
+3. Compare verified equivalent codes only. Preserve source, module, status and timestamp. Keep unverified pairs separate. Never infer generic P-codes from byte appearance or claim a complete all-clear from partial coverage. Retain scan history, raw responses and redacted private export.
+4. Preserve startup and lifecycle logs independently of byte traffic. Isolate reader failures, support per-adapter reconnects and mark gaps. Compare concurrent and staggered startup before changing defaults. Keep existing discovery defaults, marker timing and data formats. Provide one complete private session ZIP and investigate the ED 16-byte limit before changing it.
+5. Test simulated D1 frames, timeout, rejection, malformed length, embedded delimiters, cleanup, mixed outcomes, contention, reconnect, export and long-running logging. Run existing regressions, lint and build. Verify migration, signer and OTA. Report parked hardware results separately from simulation. First field check is an ED-only scan, then OBD-only, then combined. Never induce a fault to validate a mapping.
+
 ### 2026-12-29 — Android diagnostic logging issue
 
 A handset screenshot shows a dual-start VP11 0100 UNABLE TO CONNECT while ED produced data. A separate user-stopped session exported less than a second of diagnostic history despite running over a minute. It cannot establish the cause of the earlier error. RecordingService on private main exports the same 600-line buffer used for per-byte ED traffic. Preserve redacted startup, adapter replies, errors and lifecycle entries separately from the rolling byte trace. Test that they survive a full-rate ED stream, checkpoint and final export. Track each adapter independently and preserve healthy capture on peer failure. Startup order remains an unproven hypothesis.
 
-### 2026-12-29 — Next Android milestone, GitHub Releases OTA
+### Historical private OTA proposal — superseded by 0.3.4
 
 Requested design only. This supersedes earlier instructions to configure or host latest.json manually. Continue from private Mobile 0.3.2 (versionCode 6, reported commit b335a17) or newer work. Preserve diagnostics, recording, user settings, package ID and signing identity.
 
@@ -191,6 +201,8 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
 
 ## History
+
+- 2026-12-29 — Verified Android 0.3.4 source baseline and documented experimental ED fault reading, combined scans and reliability acceptance. Handoff only.
 
 - 2026-12-29 — Specified private GitHub Releases OTA and automated publishing. Handoff only. No code, release or hosting changes.
 
