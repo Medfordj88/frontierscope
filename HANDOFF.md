@@ -1,8 +1,22 @@
 # FrontierScope | Living project handoff
 
-Updated 2026-12-28. Start here before changing code. This document on main tracks work across branches and private release packages. The README and CODEX_HANDOFF on a particular branch describe that branch only.
+Updated 2026-12-29. Start here before changing code. This document on main tracks work across branches and private release packages. The README and CODEX_HANDOFF on a particular branch describe that branch only.
 
 ## Where to resume
+
+### 2026-12-29 — Android discovery defaults requested
+
+Planning only. Continue from private Android 0.2.1 (versionCode 4) or newer compatible work. Preserve the pending fault scanner fixes below. No AI integration, desktop changes or ECU writes in this task.
+
+1. Default Live and discovery recording to All Supported for each enabled adapter. Keep display selection independent of recording. Resolve All dynamically on connection. Preserve explicit custom selections per vehicle and adapter across restart and upgrade. Migrate untouched defaults and offer one-tap reset to All. If legacy preferences are ambiguous, preserve them and offer the change once.
+2. ELM Mode 01 — use advertised PID bitmaps. The desktop VP11 snapshot advertised 17 PIDs, 11 covered by the Android 0.2.1 continuous preset. Add coverage for 01, 03, 13, 14, 15 and 1C. Handle status flags, sensor presence, both oxygen sensor fields and unavailable values correctly. Capture static metadata at startup, refresh status periodically and poll changing data continuously. Show advertised, decoded, actively polled, static and unavailable counts. Preserve unknown identifiers without inventing values.
+3. CONSULT ED — default to all validated readable registers for the selected ECU within verified frame limits. Respect rejection and preserve paired bytes and timing. If a single stream cannot fit, disclose omitted registers and offer tested groups. No blind address sweeps. Keep independent ED and ELM readers on one monotonic clock.
+4. Use measured round-trip times to prioritize dynamic channels while guaranteeing slower signals get turns. One ELM request at a time. Show actual per-channel Hz, age and stale status. Preserve raw timing for alignment. A desktop observation of roughly 400 ms per request is a planning estimate. Test slow replies, timeouts, disconnects and starvation.
+5. Provide per-channel checkboxes, All, Clear, focused presets and a persistent custom selection. Prevent empty recording starts. Show what will be recorded before starting and what the ECU accepts after connection.
+
+Acceptance — test fresh install, upgrade, reconnect with changed capabilities, custom selection persistence, the 17-PID fixture, rejected registers, mixed-rate polling and session round-trip. Preserve existing CSV compatibility, marker timing, four private capture regressions and recording recovery. Run core tests, lint and debug build. Report hardware checks separately. Deliver private signed upgrade APK, source ZIP, hashes, changelog and test matrix. Update this checkpoint with verified results.
+
+### Previous build review
 
 2026-12-28 — Reviewed private Android 0.2.1 (versionCode 4), uploaded after experimental 0.3.0 (versionCode 3). Continue from 0.2.1 for diagnostics. The experimental updater is separate. Both source ZIP hashes and Drive APK checksums match their manifests. The fixture verifier passed 15,617 groups. Builder reports 27 tests passed. Independent Gradle and handset checks remain pending.
 
@@ -148,6 +162,8 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
 
 ## History
+
+- 2026-12-29 — Added Android all-supported recording requirements. Documentation only. No build or hardware tests run.
 
 - 2026-12-24 — Established living handoff from the 0.12 private release and independent capture review. Baseline tests passed. First pending work is the offline D0 decoder and candidate comparison.
 - 2026-12-24 — Published the 0.12 source and three onboarding documents on frontier-0.12, based on frontier-0.11.1. Use START_HERE.md there. No application changes or new hardware validation.
