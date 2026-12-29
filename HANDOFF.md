@@ -6,7 +6,13 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ### 2026-12-29 — Android discovery defaults requested
 
-Planning only. Continue from private Android 0.2.1 (versionCode 4) or newer compatible work. Preserve the pending fault scanner fixes below. No AI integration, desktop changes or ECU writes in this task.
+Current baseline — FrontierScope Mobile 0.3.1 (versionCode 5) with opt-in verified manual OTA updates. Start from that private source or newer work retaining OTA. Do not rebase onto 0.2.1 or the separate 0.3.0 build. Preserve any work already in progress. Check which historical fault scanner issues remain before applying fixes.
+
+2026-12-29 — Confirmed the 0.3.1 source archive and APK are present in private Drive. The release manifest versionCode is 5 and its SHA-256 matches the APK metadata. OTA installation has not been independently tested.
+
+Release requirements — Keep the updater UI, user consent, update feed settings, package ID, signing identity, integrity checks and capture lockouts. Choose a versionCode higher than all existing builds. Generate latest.json from the final signed APK and verify its version, size, URL and checksum. Test an in-place upgrade from 0.3.1 preserving sessions, mappings, selections and folder grants. Verify same or older builds are rejected. Keep release material private.
+
+Discovery scope — No AI integration, desktop changes or ECU writes in this task.
 
 1. Default Live and discovery recording to All Supported for each enabled adapter. Keep display selection independent of recording. Resolve All dynamically on connection. Preserve explicit custom selections per vehicle and adapter across restart and upgrade. Migrate untouched defaults and offer one-tap reset to All. If legacy preferences are ambiguous, preserve them and offer the change once.
 2. ELM Mode 01 — use advertised PID bitmaps. The desktop VP11 snapshot advertised 17 PIDs, 11 covered by the Android 0.2.1 continuous preset. Add coverage for 01, 03, 13, 14, 15 and 1C. Handle status flags, sensor presence, both oxygen sensor fields and unavailable values correctly. Capture static metadata at startup, refresh status periodically and poll changing data continuously. Show advertised, decoded, actively polled, static and unavailable counts. Preserve unknown identifiers without inventing values.
@@ -18,7 +24,7 @@ Acceptance — test fresh install, upgrade, reconnect with changed capabilities,
 
 ### Previous build review
 
-2026-12-28 — Reviewed private Android 0.2.1 (versionCode 4), uploaded after experimental 0.3.0 (versionCode 3). Continue from 0.2.1 for diagnostics. The experimental updater is separate. Both source ZIP hashes and Drive APK checksums match their manifests. The fixture verifier passed 15,617 groups. Builder reports 27 tests passed. Independent Gradle and handset checks remain pending.
+2026-12-28 — Reviewed private Android 0.2.1 (versionCode 4), uploaded after experimental 0.3.0 (versionCode 3). Historical baseline only. The 0.3.1 release combines diagnostics and OTA. Both source ZIP hashes and Drive APK checksums match their manifests. The fixture verifier passed 15,617 groups. Builder reports 27 tests passed. Independent Gradle and handset checks remain pending.
 
 Source review confirmed profile and simulation filtering, two-pass evidence scoring, ordered event/checkpoint writes, marker controls, zero-sample diagnostics and read-only Faults. Next fixes
 
@@ -33,7 +39,7 @@ Source review confirmed profile and simulation filtering, two-pass evidence scor
 
 ## Android 0.2.1 handoff
 
-Start from the private 0.2.0 Android source. Keep the desktop project unchanged. Preserve the package ID, signing identity, stored recordings, mappings, folder grants and CSV compatibility. Maintain read-only vehicle access.
+Historical instructions for 0.2.1 only. Use the current baseline above for new work. Keep the desktop project unchanged. Preserve the package ID, signing identity, stored recordings, mappings, folder grants and CSV compatibility. Maintain read-only vehicle access.
 
 Field update — The user reports that the VP11 communication error has not recurred. Switching apps was a possible coincidence. Background behavior remains unverified. Leave initialization, automatic protocol selection and timing unchanged unless new evidence warrants a change.
 
@@ -162,6 +168,8 @@ The last line requires a graphical desktop. Optional Docker workflow uses ./dev 
 Each contributor should read the latest main HANDOFF.md at startup and update it at every meaningful milestone or session end. Re-read before writing, reconcile concurrent changes, and verify the saved revision. Include date, actual source branch or package, changes, commands and results, hardware evidence, remaining issues and next action. Keep a concise history below. Never publish personal paths, captures, vehicle-specific identity payloads, logs, ROMs, credentials or third-party installers. If offline, leave an explicit pending update in local notes. Do not claim a remote update without checking it.
 
 ## History
+
+- 2026-12-29 — Corrected discovery handoff to 0.3.1 with OTA. Verified manifest against APK metadata. Documentation only.
 
 - 2026-12-29 — Added Android all-supported recording requirements. Documentation only. No build or hardware tests run.
 
