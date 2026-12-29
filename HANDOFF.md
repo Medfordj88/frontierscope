@@ -4,6 +4,12 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Mobile 0.3.7 and field evidence reconciliation
+
+Public v0.3.7 (11) lists the APK, latest.json and checksums. Private main now defines a fixed 27-byte candidate union, up to 20 per group, with paired-byte planning and discovery snapshots. This supersedes the 0.3.6 19-byte default finding below. Verify actual negotiated groups and exported channel union on device. RecordingService still adds R20/R31 via Targets (4S021) only. Run that preset first for the TCC lead. All Supported alone cannot settle it.
+
+The earlier 0.3.5 complete export passed its internal checksums. ED stayed active across a failed ELM initialization and automatic retry. The retry obtained ISO 9141-2 with all 17 advertised channels represented across CSV and extended data. Neither startup order nor backgrounding is established as the cause. The attached fault report predates the drive. No additional build, installation or hardware test in this review.
+
 ### 2026-12-29 — TCC command evidence from CONSULT III+ 81.11.00
 
 Static analysis only. No installer execution, truck test or release. The supplied package independently supports the earlier ECUTalk lead. Prioritize ED R20.2 (mask 04) for TCC SOL/V. Do not substitute EA 11, ED 1E or ED 1F. The 0.3.6 source reviewed below uses Targets (4S021) for the conditional survey. All Supported omits R20. The earlier 16-byte CSV cannot test it.
