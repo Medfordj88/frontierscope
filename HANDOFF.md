@@ -4,6 +4,17 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
+2026-12-28 — Reviewed private Android 0.2.1 (versionCode 4), uploaded after experimental 0.3.0 (versionCode 3). Continue from 0.2.1 for diagnostics. The experimental updater is separate. Both source ZIP hashes and Drive APK checksums match their manifests. The fixture verifier passed 15,617 groups. Builder reports 27 tests passed. Independent Gradle and handset checks remain pending.
+
+Source review confirmed profile and simulation filtering, two-pass evidence scoring, ordered event/checkpoint writes, marker controls, zero-sample diagnostics and read-only Faults. Next fixes
+
+- ObdDtc.parseDtcResponse treats bare 43 and truncated 43 01 as valid empty. Require a complete protocol-appropriate payload and validate CAN counts. Add regression tests for truncated, padded empty and mixed good/bad replies. Avoid false all-clear reports.
+- Lock VP11 ownership both ways across connection startup, scan and recording. Verify scan-first, recording-first and simultaneous taps.
+- FaultsScreen computes staleness only on entry or timestamp change. Refresh while visible and flag retained results after a failed rescan. Let users reopen and export full saved reports beyond the eight previews.
+- Verify upgrade, parked scans, marker recovery, app switching and screen lock on device. Preserve private distribution.
+
+## Prior review
+
 2026-12-28 — Private Android 0.2.0 debug APK and source delivered. Checksums match the supplied manifest. Reviewed source and compared all 33 marker labels and state lists against the brief. Fixture verifier passed four captures (15,617 groups). Antigravity reports 22 tests passed. Independent Android build, upgrade, real vehicle capture and background continuity remain unverified.
 
 ## Android 0.2.1 handoff
