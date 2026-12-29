@@ -19,6 +19,16 @@ Field update — The user reports that the VP11 communication error has not recu
 3. Finish live marker controls. Wire toggleMarkerHidden, moveMarkerOrder and saveCustomProfile into the UI. Preserve all 33 defaults and timestamped one-tap marking. Verify persistence after restart and keep retrospective edits distinguishable.
 4. Improve diagnostics. Retain a redacted startup trace even with zero samples, including the 0100 result, stoppedReason, elapsed time and lifecycle transitions. Distinguish absent prompt, unusable response and transport disconnect. No speculative protocol changes. Document paired stop behavior on adapter loss and preserve partial data.
 
+### Generic OBD-II trouble codes (requested for 0.2.1)
+
+Add a Fault Codes screen for a parked, read-only scan using the 16-pin VP11 ELM adapter. Support ELM-only operation without a 14-pin cable or an active recording. Keep Nissan-specific CONSULT diagnostics separate. Do not imply full ABS, airbag or body module coverage.
+
+- Show check-engine light status and reported stored code count (01 01), stored codes (03), pending codes (07) and permanent codes (0A) where available. Treat permanent codes as optional on this truck. Offer freeze-frame data (02) where supported, associating it with the reported triggering code.
+- Display each raw code, status and verified offline generic description when known. Preserve manufacturer-specific and unknown codes without guessing. Retain responder identity when available.
+- Distinguish a valid empty response from unsupported service, NO DATA, timeout, malformed reply and disconnect. Keep successful results when a different service fails. Timestamp each scan, mark stale results, store locally and allow redacted export through the configured folder.
+- Reuse the existing ELM transport. If recording owns the adapter, disable scanning and explain why. Never interrupt capture or issue a reset on an active link. No clearing codes, Mode 04 or ECU writes.
+- Add fixture tests for ISO 9141-2 and CAN framing, padding, multiple codes and responders, empty and failed replies, partial success and recording lockout. Verify on the parked truck when available and record outstanding checks.
+
 ### Acceptance and delivery
 
 Run core tests with all four private captures (15,617 groups), lint and assembleDebug. Report failures, skips and warnings. Verify APK contents and signing continuity. Test an in-place upgrade, ED alone, VP11 alone, then dual recording while parked, including app switching during startup and streaming, screen lock and adapter loss. Label unperformed checks pending. Keep source, APK, signing material and vehicle data private. Deliver the APK, source ZIP, checksums, changelog and test matrix privately. Update this sanitized checkpoint with actual results.
