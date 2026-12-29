@@ -4,6 +4,28 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Android discovery correction, supersedes earlier build targets
+
+Reviewed private Android main b11bbc6, version 0.3.6 (10). Preserve newer local work. Check current tags and OTA metadata before choosing the next unused version. This checkpoint is a source review and project update only. No build, publication or new truck test.
+
+**Priority: connect the existing catalog to live recording and exports.** Do not ask for more manual switch trials until the existing data and references have been evaluated.
+
+- RegisterCatalog.kt already has 24 historical ED start addresses, 16 prior negative results and 81 untested entries through 0x78. The 40 factory monitor rows are a separate inventory. Source counts are 9 shown, 3 correlated, 12 candidates, 1 scale check and 15 unmapped. Do not display 25 as verified.
+- Models.kt still gives ALL_VALIDATED 19 byte addresses. RecordingService.kt starts with the selected group plus optional target survey bytes. Rotation cannot add unrequested channels. The six absent starts are 04, 09, 0C, 14, 16 and 17. The extra 01 is the second RPM byte. With 05 and 15 as additional companions, the full candidate union is 27 bytes, subject to individual validation. Preserve EXTENDED_19 as a fixed preset.
+- MainViewModel initializes the historical catalog and SessionStore builds export data from a fresh seed. Wire the existing read-only discovery runner to explicit parked controls, persist actual results by profile and controller, and freeze the session snapshot at capture time. Export that snapshot even if another survey runs before export. Keep historical, newly probed, stable and observed-in-session counts distinct. Keep replay isolated.
+- Build All Supported from applicable validated results. Group 00/01, 04/05 and 14/15 atomically across negotiation, fallback and rotation. ConsultRotation currently chunks non-reference bytes individually. Match the initial plan to the actual first stream. Validate each subsequent group and report missing channels with reasons. Keep 20 as the documented live payload ceiling pending evidence. The 64-byte parser bound is unrelated to verified streaming capacity.
+
+#### Reference and validation order
+
+1. Compare the existing EC-61/62 matrix with the [generic Nissan register tables](https://www.plmsdevelopments.com/images_ms/Generic_Nissan_ECU_Sensor_or_Data_register_table_Ver_2.pdf) and [CONSULT protocol section 3.5](https://clara.nz/docs/cars/Nissan/Consult%20%28Diagnostics%20Interface%29/Consult-Protocol-specification-issue-7.pdf). Record source, module, formula, polarity and confidence per field. Preserve conflicting evidence. Do not infer boost or active engine mounts from generic 29/2A labels. Check 3A/4A pairing before decoding.
+2. Reuse existing synchronized ED and OBD data to check RPM, speed, coolant, intake temperature, load, airflow and fuel correction where scales are supported. Compare marked transitions for 13.0–4 and 1E.6–7 where evidence exists. Keep generic EA 08.0 (O/D), 0C (gear) and 11 (TCC duty) separate from ED. EA accessibility remains unresolved. Never derive lockup from an RPM drop alone.
+3. Keep D1 raw 5D 05 and OBD P1776 as a candidate association. Verify the model-year table and encoding independently before merging faults. No clears, writes or actuator commands.
+
+#### Acceptance before release
+
+- Add synthetic tests covering the 19-byte preset, six missing starts, 27-byte all-accepted case, 20/19/16-byte capacities, rejected companion, disabled rotation, cancellation, persistence, replay isolation and export after a later survey. Check union of actual CSV channels against negotiated groups, timestamps, omissions and per-channel rates. Never fill absent samples with stale data.
+- Run core tests and Android build. Report actual results separately from outstanding hardware checks. Preserve signing and anonymous OTA. Keep captures private. Update this handoff with the commit, remaining unmapped rows and any specific physical test still needed.
+
 ### 2026-12-29 — Next build, CONSULT faults and recording reliability
 
 Verified private Android main declares 0.3.4 (versionCode 8). Start from that tree or newer work. Target 0.3.5 (9) if unused. These requirements supersede the earlier private-binary OTA plan. Preserve the documented anonymous updater using frontierscope-mobile-apk for signed APKs and public release metadata only. Keep Android source and CI private. No phone tokens, login or URL setup. No new build or field test performed for this checkpoint.
