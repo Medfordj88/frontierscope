@@ -4,7 +4,7 @@ Updated 2026-12-28. Start here before changing code. This document on main track
 
 ## Where to resume
 
-2026-12-28 — Antigravity reports FrontierScope Mobile 0.1.0 debug built on its local android-discovery branch, commit 6132a7b. Source and APK remain outside this repository. Preserve the Android project privately before retiring the build VM. This checkpoint summarizes the supplied report independently of Antigravity's unpushed main patch. Fetch current main before reconciling that patch.
+2026-12-28 — Antigravity reports FrontierScope Mobile 0.1.0 debug built on its local android-discovery branch, commit 6132a7b. Source and APK remain outside this repository. Private backup confirmed for the debug APK, Android source archive, checksums and separately stored signing materials. Drive metadata showed all five items unshared and SHA-256 values for the APK, source and keystore matched the build report. No independent rebuild or handset test yet. This checkpoint summarizes the supplied report independently of Antigravity's unpushed main patch. Fetch current main before reconciling that patch.
 
 Reported features include offline replay, bit edges, marker edits, mapping persistence, dual CSV export, foreground acquisition, FTDI ED and VP11 classic Bluetooth readers. Reported verification includes 15 core tests and one private regression across four captures (15,617 samples), debug assembly and lint with 0 errors and 12 warnings. No physical Android verification yet. Next verify signed APK installation, offline import and export on the S25 Ultra, then parked single-adapter sessions followed by paired capture, screen-off continuity and disconnect recovery. Keep private artifacts out of Git.
 
