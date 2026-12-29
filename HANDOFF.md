@@ -4,6 +4,39 @@ Updated 2026-12-29. Start here before changing code. This document on main track
 
 ## Where to resume
 
+### 2026-12-29 — Bidirectional coverage and P1776 evidence, mobile 0.3.7 (11)
+
+Reviewed CONSULT III+ 81.11.00 DDL1 ExternalFiles, English resources and EV records offline. Compared with the [2000 Frontier KA manual](https://www.nicoclub.com/service-manual?fsm_download=Frontier%2F2000.0+KA%2Fec.pdf) EC-59, EC-64, EC-65 and EC-416. No vendor code executed, no actuator tests, vehicle writes, app changes or APK release. These are reference identifiers, not verified wire requests. Keep live operation read-only pending separate development and validation.
+
+#### Active Test inventory
+
+Cross-check for variant 536. PS means a parameter support condition, not an instruction to send. AC/WS identifiers are software routine families. Suffixes and prerequisites vary by ECU. Check the exact service and its conditions before assigning any meaning to an ACK. No positive identification of variant 536 for this vehicle yet.
+
+| EC-64 function | Routine | PS evidence (hex) |
+|---|---|---|
+| Injection quantity | AC001 | 81 |
+| Idle air opening | AC005 | 84 or 85 |
+| Simulated coolant input | AC011 | 80 |
+| Spark retard | AC002 | 82 |
+| Cylinder contribution | AC007 | 88 plus idle control prerequisite |
+| Fuel pump relay | AC013 | 89 |
+| EGR solenoid | AC014 | 8D or AD |
+| Reset mixture adaptation | WS010 | 8B, state changing |
+| EVAP purge duty | AC025 | 98 |
+| Simulated tank temperature | AC026 | 99 |
+| EVAP vent | AC027 | 9A |
+| Vacuum cut bypass | AC029 | 9C |
+| MAP/barometric selector | AC031 | A2 |
+
+EC-59 also lists throttle setting assistance, base ignition timing, idle air adjustment, fuel pressure release and EVAP sealing. Do not count those as five further independent actuators. DDL1 separates PS support checks, MI monitor checks and parameter execution. Preserve unknown historical 8C/8D hardware results. Inspect availability offline before considering any live testing.
+
+#### P1776 findings
+
+- EV_536 DF6808 (0x5D) and DF6640 (0x1776) share dictionary 4962. Comparator DF6809 (0x94) and DF6641 (0x1775) use 4324. Strong support for the observed 5D and P1776 association. Preserve the second D1 byte separately. No universal nibble decoder inferred.
+- DC039 (label 8404) is a P1776 work-support monitor. No forced TCC or OD actuation found in the three examined engine menus. DDL1 TCC_Clear_DTC refers to fault clearing, unrelated to converter control.
+- DC039 requires IDR byte 19 bit 0 clear. Under the working zero-based D0 interpretation the historical sample meets this condition. It checks TCCFNCTN E/R/T via MI56/57/58 respectively, serialized bit position 3 in each (candidate mask 10 hex). Candidate roles are completion, verdict and test conditions. Verify polarity and freshness before interpreting. Never treat incomplete as passed. These are diagnostic flags, not slip or clutch position. Check these addresses with ordinary read-only MI discovery. Preserve R20.2 as a separate command status.
+- Additional leads shared by 493/536 supersede generic hints. R29 purge duty (raw or half scale by IDR byte 2 bit 4), R2A tank fuel temperature (raw minus 50), R3A EVAP pressure sensor voltage (raw times 0.02), R33+34 base fuel schedule, R38+39 airflow. Validate companions, byte order and scale before decoding. Inspect the 0.3.7 group planner for missing companions. Do not present R33 alone as confirmed load.
+
 ### 2026-12-29 — Mobile 0.3.7 and field evidence reconciliation
 
 Public v0.3.7 (11) lists the APK, latest.json and checksums. Private main now defines a fixed 27-byte candidate union, up to 20 per group, with paired-byte planning and discovery snapshots. This supersedes the 0.3.6 19-byte default finding below. Verify actual negotiated groups and exported channel union on device. RecordingService still adds R20/R31 via Targets (4S021) only. Run that preset first for the TCC lead. All Supported alone cannot settle it.
